@@ -7,3 +7,6 @@
 {"type": "communication.ping.received", "timestamp": "2026-07-26T20:32:42.301305+00:00", "agent_id": "worker-2", "ping_id": "MSG-138076e01550", "from_agent": "worker-1"}
 {"type": "communication.pong.sent", "timestamp": "2026-07-26T20:32:42.303186+00:00", "agent_id": "worker-2", "ping_id": "MSG-138076e01550", "pong_id": "MSG-1e5e3e35d23b", "to_agent": "worker-1"}
 {"type": "communication.pong.received", "timestamp": "2026-07-26T20:32:43.888158+00:00", "agent_id": "worker-1", "ping_id": "MSG-138076e01550", "from_agent": "worker-2", "pong_id": "MSG-1e5e3e35d23b"}
+{"type": "communication.pong.received", "timestamp": "2026-07-28T20:32:45.188928+00:00", "agent_id": "master", "ping_id": "MSG-3aa51ec81526", "from_agent": "worker-2", "pong_id": "MSG-96b896e7e2ea"}
+{"type": "review.approved", "timestamp": "2026-07-28T20:32:45.191698+00:00", "task_id": "TASK-001", "by": "master"}
+{"type": "task.completed", "timestamp": "2026-07-28T20:32:45.197257+00:00", "task_id": "TASK-001", "by": "master"}

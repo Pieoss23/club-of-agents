@@ -27,7 +27,7 @@ agents:
     shell: dedicated
     can_plan: true
     can_code: false
-    can_review: false
+    can_review: true
     can_assign: true
     can_merge: true
   worker-1:

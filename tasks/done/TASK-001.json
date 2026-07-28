@@ -2,7 +2,7 @@
   "id": "TASK-001",
   "title": "Create health-check endpoint",
   "objective": "Add a lightweight endpoint that reports whether the application process is available.",
-  "status": "backlog",
+  "status": "done",
   "priority": "medium",
   "owner": {
     "agent_id": "worker-1",
@@ -62,13 +62,15 @@
   },
   "audit": {
     "started_at": "2026-07-25T20:16:48.585660+00:00",
-    "completed_at": null,
+    "completed_at": "2026-07-28T20:32:45.196739+00:00",
     "commits": [],
-    "pull_request": null,
+    "pull_request": "docs/handoffs/TASK-001-pr-draft.md",
     "test_log": null,
     "handoff": null
   },
   "notes": [
-    "Implemented by dummy provider (worker-1)."
-  ]
+    "Implemented by dummy provider (worker-1).",
+    "Reviewed and approved by dummy provider (master)."
+  ],
+  "review_approved": true
 }
