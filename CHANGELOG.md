@@ -7,17 +7,20 @@ All notable changes to this project are documented here. Format loosely follows
 
 ### Added
 
-- `club task create` now prompts for zero or more "Required test command" entries,
-  stored on the task's `required_tests`.
+- `club task create` now prompts for zero or more "Verification command" entries,
+  stored on the task's new `verification_commands` field (deliberately separate
+  from the pre-existing `required_tests`, which is free-text documentation of what
+  should be tested and was never meant to be executed — existing tasks already use
+  it that way, so its meaning wasn't changed).
 - `workflow.finalize_review`: the single gate every provider's `review()` now goes
   through instead of calling `approve_review`/`reject_review` on its own verdict. A
   provider's "approved" is treated as a proposal — when the task has
-  `required_tests`, they're re-run independently in the worktree
-  (`clubs.verification.run_required_tests`) and a failure overrides the provider's
-  approval into a rejection, with the transcript recorded at `task.audit.test_log`.
-  Every provider (`claude`/`codex`/`shell`/`dummy`, plus `ollama`/`openai`/
-  `openrouter`/`gemini` via `TextJudgmentMixin`) goes through this gate — no
-  provider calls `approve_review`/`reject_review` directly any more.
+  `verification_commands`, they're re-run independently in the worktree
+  (`clubs.verification.run_verification_commands`) and a failure overrides the
+  provider's approval into a rejection, with the transcript recorded at
+  `task.audit.test_log`. Every provider (`claude`/`codex`/`shell`/`dummy`, plus
+  `ollama`/`openai`/`openrouter`/`gemini` via `TextJudgmentMixin`) goes through this
+  gate — no provider calls `approve_review`/`reject_review` directly any more.
 
 ### Changed
 

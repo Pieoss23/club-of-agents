@@ -39,10 +39,11 @@ src/clubs/
 ├── path_policy.py        check(changed, allowed, forbidden) -> violations, which
 │                         submit_for_review now treats as blocking (see
 │                         docs/cli/workflow.md), not just advisory.
-├── verification.py       run_required_tests(worktree, required_tests) -> (passed,
+├── verification.py       run_verification_commands(worktree, commands) -> (passed,
 │                         transcript) -- injectable-subprocess, the independent check
 │                         finalize_review runs instead of trusting a provider's own
-│                         "approved" verdict.
+│                         "approved" verdict. Deliberately separate from a task's
+│                         required_tests (free-text description, never executed).
 └── adapters/
     ├── base.py            The Provider Protocol (plan/assign/implement/review/merge).
     ├── mechanical.py       MechanicalAssignMergeMixin (assign/merge) + pending_missions,
@@ -108,7 +109,7 @@ runtime only catches `ProviderError`). Wire the type string into
 never `workflow.approve_review`/`reject_review` directly — every existing provider
 does this (see `adapters/claude.py` or `adapters/text_judgment.py`). Calling
 `approve_review` directly re-opens the exact gap this project closed: a task with
-`required_tests` would get approved on the provider's word alone, with no
+`verification_commands` would get approved on the provider's word alone, with no
 independent check. This was missed once already (`text_judgment.py` shipped with the
 old direct-call pattern until it was caught and fixed) — don't repeat it.
 
@@ -135,9 +136,10 @@ the `can_code` guard recognize it correctly.
   returning a canned `subprocess.CompletedProcess`; every HTTP-based provider test
   injects `fetch=<fake callable>` returning a fake response with `.read()`. If you add
   a test that needs a new response shape, add a fake, don't loosen this.
-- `python -m pytest -q` — 182 tests as of the propose/validate-gate round (path
+- `python -m pytest -q` — 184 tests as of the propose/validate-gate round (path
   policy becomes a blocking gate, `workflow.finalize_review` independently re-runs a
-  task's `required_tests` instead of trusting a provider's verdict), all fast (no
-  real subprocess, no real network, no `time.sleep` beyond what a couple of
-  dummy-provider demo tests use for a watchable multi-terminal run, and even those
-  default to `work_seconds=0`).
+  task's `verification_commands` instead of trusting a provider's verdict, and
+  `master_workers` grants master review capability so tasks can actually reach
+  `done`), all fast (no real subprocess, no real network, no `time.sleep` beyond what
+  a couple of dummy-provider demo tests use for a watchable multi-terminal run, and
+  even those default to `work_seconds=0`).

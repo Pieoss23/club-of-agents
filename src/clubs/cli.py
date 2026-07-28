@@ -381,12 +381,12 @@ def _run_task_create(path: Path) -> None:
     priority = interactive.select_one(
         "Priority", [(value, value) for value in MISSION_PRIORITIES], default="medium",
     )
-    required_tests = interactive.optional_text_loop("Required test command")
+    verification_commands = interactive.optional_text_loop("Verification command (executed before review can approve)")
 
     try:
         task = tasks.create_task(
             root, mission_id=mission_id, title=title, objective=objective,
-            priority=priority, required_tests=required_tests,
+            priority=priority, verification_commands=verification_commands,
         )
     except tasks.TaskError as error:
         console.print(f"[red]Task creation failed:[/red] {error}")

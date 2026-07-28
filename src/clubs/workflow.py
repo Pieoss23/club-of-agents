@@ -5,8 +5,8 @@ task JSON between stage directories, writes state, sends messages, and emits
 events. Almost none of them decide *whether* a transition should happen or *what*
 content it should carry -- that judgment stays in the calling provider
 (e.g. adapters/dummy.py). The one deliberate exception is `finalize_review`: when a
-task carries `required_tests`, it re-runs them independently instead of trusting a
-provider's self-reported "approved" verdict -- see its docstring.
+task carries `verification_commands`, it re-runs them independently instead of
+trusting a provider's self-reported "approved" verdict -- see its docstring.
 """
 
 from __future__ import annotations
@@ -164,34 +164,36 @@ def finalize_review(
     approve_review/reject_review directly on its own verdict.
 
     A provider's `approved` is a proposal, not a fact. If the task has
-    `required_tests`, they're re-run here, independently of whatever the provider
-    claimed, and the result -- not the provider -- decides. A provider that says
-    "approved" while its own tests fail gets overridden into a rejection. A provider
-    with no required_tests to check against is trusted as before (there's nothing to
+    `verification_commands` (deliberately distinct from `required_tests`, which is
+    free-text documentation of what should be tested, not something runnable), they
+    are re-run here, independently of whatever the provider claimed, and the result
+    -- not the provider -- decides. A provider that says "approved" while its own
+    commands fail gets overridden into a rejection. A provider with no
+    verification_commands to check against is trusted as before (there's nothing to
     independently verify).
 
-    `run` is forwarded to `verification.run_required_tests` (defaults to
+    `run` is forwarded to `verification.run_verification_commands` (defaults to
     `subprocess.run` there) -- pass a provider's own injected `run` so tests never
-    hit a real subprocess even when a task carries required_tests.
+    hit a real subprocess even when a task carries verification_commands.
     """
     if not approved:
         return reject_review(root, agent_id, task, findings)
 
-    required_tests = task.get("required_tests") or []
+    verification_commands = task.get("verification_commands") or []
     worktree = real_worktree(root, task)
-    if required_tests and worktree is not None:
+    if verification_commands and worktree is not None:
         kwargs = {"run": run} if run is not None else {}
-        passed, transcript = verification.run_required_tests(worktree, required_tests, **kwargs)
+        passed, transcript = verification.run_verification_commands(worktree, verification_commands, **kwargs)
         log_path = write_log(root, agent_id, task["id"], "verify", prompt="", stdout=transcript, stderr="")
         task["audit"]["test_log"] = str(log_path.relative_to(root))
         if not passed:
             override_findings = list(findings or [])
             override_findings.append(
-                f"Independent verification failed required_tests {required_tests!r}; "
+                f"Independent verification failed verification_commands {verification_commands!r}; "
                 f"see {log_path.relative_to(root)}. Provider's approval was overridden."
             )
             return reject_review(root, agent_id, task, override_findings)
-        evidence = f"{evidence} (independently verified: required_tests passed)"
+        evidence = f"{evidence} (independently verified: verification_commands passed)"
 
     for criterion in task["acceptance_criteria"]:
         criterion["verified"] = True

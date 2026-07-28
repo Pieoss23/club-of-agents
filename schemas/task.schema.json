@@ -132,6 +132,12 @@
         "type": "string"
       }
     },
+    "verification_commands": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "dependencies": {
       "type": "array",
       "items": {
@@ -236,6 +242,9 @@
       "items": {
         "type": "string"
       }
+    },
+    "review_approved": {
+      "type": "boolean"
     }
   },
   "additionalProperties": false

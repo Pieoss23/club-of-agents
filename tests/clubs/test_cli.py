@@ -78,7 +78,7 @@ def test_task_create_list_show_end_to_end(tmp_path, monkeypatch) -> None:
     assert "TASK-001" in show_result.output
 
 
-def test_task_create_records_required_tests_when_provided(tmp_path, monkeypatch) -> None:
+def test_task_create_records_verification_commands_when_provided(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     runner.invoke(
         app, ["init"],

@@ -93,15 +93,17 @@ low/medium/high/critical). Writes `.clubs/missions/MISSION-{n:03d}.json`
 ## `club task create [--path PATH]`
 
 Interactive: pick an existing mission (arrow-key pick — fails with a clear message if
-there are no missions yet), title, objective, priority, and zero or more "Required
-test command" entries (leave blank to skip/finish). Writes
+there are no missions yet), title, objective, priority, and zero or more
+"Verification command" entries (leave blank to skip/finish). Writes
 `tasks/backlog/TASK-{n:03d}.json` validated against the bundled task schema, and
 appends the new task id to that mission's `tasks` list. Exit code `1` if task creation
 fails schema validation or the club is invalid.
 
-Required test commands aren't just documentation: if the task ever reaches review
+Verification commands aren't just documentation: if the task ever reaches review
 with any set, `workflow.finalize_review` (see [workflow.md](workflow.md)) re-runs
 them independently in the task's worktree before honoring a provider's approval.
+This is a separate field from `required_tests` (free-text description only, never
+executed) — see [workflow.md](workflow.md) for why.
 
 ## `club task list [--stage backlog|active|review|blocked|done] [--path PATH]`
 

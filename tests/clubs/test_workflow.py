@@ -177,7 +177,7 @@ def test_finalize_review_rejects_immediately_without_running_tests_when_not_appr
     assert any("bad" in note for note in saved["notes"])
 
 
-def test_finalize_review_approves_without_required_tests(tmp_path: Path) -> None:
+def test_finalize_review_approves_without_verification_commands(tmp_path: Path) -> None:
     initialize_club(answers(tmp_path))
     task = _assign_and_move_to_review(tmp_path)
 
@@ -191,10 +191,30 @@ def test_finalize_review_approves_without_required_tests(tmp_path: Path) -> None
     assert saved["audit"]["test_log"] is None
 
 
-def test_finalize_review_runs_required_tests_and_approves_when_they_pass(git_repo: Path) -> None:
+def test_finalize_review_ignores_free_text_required_tests(git_repo: Path) -> None:
+    """required_tests is documentation only -- unlike verification_commands, it must
+    never be executed (existing tasks use it for human-readable descriptions, e.g.
+    "Integration test for GET /health", which isn't a runnable command). Uses a real
+    worktree so the only reason `run` could stay uncalled is the field being ignored,
+    not the no-worktree short-circuit that skips execution regardless of field name."""
     initialize_club(answers(git_repo))
     task = tasks.create_task(git_repo, mission_id="MISSION-001", title="A task", objective="Do something useful.")
-    task["required_tests"] = ["pytest -q"]
+    task["required_tests"] = ["Integration test for GET /health"]
+    workflow.assign_task(git_repo, "coordinator", task, "developer", "developer")
+    tasks.move_task(git_repo, task["id"], from_stage="active", to_stage="review")
+    calls = []
+
+    moved = workflow.finalize_review(git_repo, "reviewer", task, approved=True, run=lambda *a, **k: calls.append(a))
+
+    assert calls == []
+    saved = tasks.load_task(moved)
+    assert saved["review_approved"] is True
+
+
+def test_finalize_review_runs_verification_commands_and_approves_when_they_pass(git_repo: Path) -> None:
+    initialize_club(answers(git_repo))
+    task = tasks.create_task(git_repo, mission_id="MISSION-001", title="A task", objective="Do something useful.")
+    task["verification_commands"] = ["pytest -q"]
     workflow.assign_task(git_repo, "coordinator", task, "developer", "developer")
     tasks.move_task(git_repo, task["id"], from_stage="active", to_stage="review")
 
@@ -212,10 +232,10 @@ def test_finalize_review_runs_required_tests_and_approves_when_they_pass(git_rep
     assert "1 passed" in log_path.read_text(encoding="utf-8")
 
 
-def test_finalize_review_overrides_llm_approval_when_required_tests_fail(git_repo: Path) -> None:
+def test_finalize_review_overrides_llm_approval_when_verification_commands_fail(git_repo: Path) -> None:
     initialize_club(answers(git_repo))
     task = tasks.create_task(git_repo, mission_id="MISSION-001", title="A task", objective="Do something useful.")
-    task["required_tests"] = ["pytest -q"]
+    task["verification_commands"] = ["pytest -q"]
     workflow.assign_task(git_repo, "coordinator", task, "developer", "developer")
     tasks.move_task(git_repo, task["id"], from_stage="active", to_stage="review")
 

@@ -42,7 +42,7 @@ def next_task_id(root: Path) -> str:
 
 def create_task(
     root: Path, *, mission_id: str, title: str, objective: str,
-    priority: str = "medium", required_tests: list[str] | None = None,
+    priority: str = "medium", verification_commands: list[str] | None = None,
 ) -> dict:
     """Build a schema-valid task dict and write it to tasks/backlog/."""
     result = validate_club(root)
@@ -65,7 +65,8 @@ def create_task(
         "acceptance_criteria": [
             {"id": "AC-1", "description": objective, "verified": False, "evidence": None},
         ],
-        "required_tests": required_tests or [],
+        "required_tests": [],
+        "verification_commands": verification_commands or [],
         "dependencies": [],
         "risk": {"level": "low", "reasons": [], "reviewers": []},
         "audit": {

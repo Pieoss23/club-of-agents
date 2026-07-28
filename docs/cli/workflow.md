@@ -71,15 +71,24 @@ instead of calling `approve_review`/`reject_review` itself. A provider's `approv
 is treated as a *proposal*:
 
 - `approved=False` → always honored immediately, straight to `reject_review`.
-- `approved=True` and `task.required_tests` is empty → honored as-is (nothing to
-  independently check against): acceptance criteria marked verified, `approve_review`.
-- `approved=True` and `task.required_tests` is non-empty → the control plane runs
-  those commands itself in the task's worktree (`verification.run_required_tests`,
-  an injectable-subprocess helper like `adapters/shell.py`'s), writes the transcript
-  to `logs/agents/<agent-id>/<task-id>-verify.log`, and records it at
+- `approved=True` and `task.verification_commands` is empty → honored as-is (nothing
+  to independently check against): acceptance criteria marked verified, `approve_review`.
+- `approved=True` and `task.verification_commands` is non-empty → the control plane
+  runs those commands itself in the task's worktree
+  (`verification.run_verification_commands`, an injectable-subprocess helper like
+  `adapters/shell.py`'s), writes the transcript to
+  `logs/agents/<agent-id>/<task-id>-verify.log`, and records it at
   `task.audit.test_log`. Only if every command exits `0` does the approval stand.
   If any fails, the provider's "approved" is **overridden** into a rejection, with
   findings naming the failed command and log.
+
+`verification_commands` is deliberately a separate field from `task.required_tests`.
+`required_tests` predates this gate and is free-text, human-facing documentation of
+what should be tested (e.g. `"Integration test for GET /health"`) — never something
+runnable, and plenty of existing tasks already use it that way. `finalize_review`
+never touches it. Only `verification_commands` (populated via the "Verification
+command" prompt in `club task create`, or set by hand on the task JSON) holds actual
+shell commands the control plane will execute.
 
 ### `reject_review` (review → active, same owner)
 
