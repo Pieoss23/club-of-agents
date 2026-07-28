@@ -70,12 +70,23 @@ def checkbox(message: str, choices: list[str]) -> list[str]:
 
 
 def text_loop(message: str, *, done_label: str = "(leave blank to finish)") -> list[str]:
-    """Repeatedly prompt for free text until the user enters a blank line."""
+    """Repeatedly prompt for free text until the user enters a blank line.
+    At least one value is required -- use `optional_text_loop` when zero is fine."""
     values: list[str] = []
     while True:
         raw = typer.prompt(f"{message} {done_label}", default="").strip()
         if not raw:
             if not values:
                 raise typer.BadParameter("At least one value is required.")
+            return values
+        values.append(raw)
+
+
+def optional_text_loop(message: str, *, done_label: str = "(leave blank to finish)") -> list[str]:
+    """Like `text_loop`, but an empty first answer returns `[]` instead of raising."""
+    values: list[str] = []
+    while True:
+        raw = typer.prompt(f"{message} {done_label}", default="").strip()
+        if not raw:
             return values
         values.append(raw)

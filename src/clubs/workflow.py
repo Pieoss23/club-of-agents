@@ -2,10 +2,11 @@
 
 Every one of these functions is the mechanical half of a workflow step: it moves
 task JSON between stage directories, writes state, sends messages, and emits
-events. None of them decide *whether* a transition should happen or *what*
+events. Almost none of them decide *whether* a transition should happen or *what*
 content it should carry -- that judgment stays in the calling provider
-(e.g. adapters/dummy.py). This split means a future real provider (Claude/Codex,
-still out of scope) reuses all of this instead of reimplementing it.
+(e.g. adapters/dummy.py). The one deliberate exception is `finalize_review`: when a
+task carries `required_tests`, it re-runs them independently instead of trusting a
+provider's self-reported "approved" verdict -- see its docstring.
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from clubs import git_ops, path_policy, runtime, tasks
+from clubs import git_ops, path_policy, runtime, tasks, verification
+from clubs.adapters.audit_log import write_log
 from clubs.messaging import emit_event, send_message
 from clubs.models import AgentConfig
 
@@ -86,7 +88,8 @@ def real_worktree(root: Path, task: dict) -> Path | None:
 
 def submit_for_review(root: Path, agent_id: str, task: dict) -> Path | None:
     """Move an implemented task to review, then save its updated content.
-    Returns None if another process claimed it first."""
+    Returns None if another process claimed it first, or if the task never left
+    active because it violated its own path policy (see below)."""
     worktree_path = real_worktree(root, task)
     if worktree_path is not None:
         sha = git_ops.commit_all(worktree_path, f"{task['id']}: {task['title']}")
@@ -99,6 +102,15 @@ def submit_for_review(root: Path, agent_id: str, task: dict) -> Path | None:
             task.setdefault("notes", []).extend(violations)
             for violation in violations:
                 emit_event(root, "path_policy.violation", task_id=task["id"], violation=violation)
+            # Blocking, not warn-only: a task that edited outside its own contract
+            # never reaches review. It stays in active (still owned by agent_id, so
+            # the next implement() tick picks it right back up -- see
+            # adapters.prompts.implement_prompt, which surfaces these notes) instead
+            # of silently trusting the diff.
+            active_path = root / "tasks/active" / f"{task['id']}.json"
+            tasks.save_task(active_path, task)
+            emit_event(root, "task.submission_blocked", task_id=task["id"], by=agent_id)
+            return None
 
     moved = tasks.move_task(root, task["id"], from_stage="active", to_stage="review")
     if moved is None:
@@ -141,6 +153,51 @@ def reject_review(root: Path, agent_id: str, task: dict, findings: list[str] | N
         send_message(root, from_agent=agent_id, to_agent=owner_id, type="review.rejected", task_id=task["id"])
     emit_event(root, "review.rejected", task_id=task["id"], by=agent_id)
     return moved
+
+
+def finalize_review(
+    root: Path, agent_id: str, task: dict, *,
+    approved: bool, findings: list[str] | None = None, evidence: str = "review: approved",
+    run=None,
+) -> Path | None:
+    """The one gate every provider's review() must go through instead of calling
+    approve_review/reject_review directly on its own verdict.
+
+    A provider's `approved` is a proposal, not a fact. If the task has
+    `required_tests`, they're re-run here, independently of whatever the provider
+    claimed, and the result -- not the provider -- decides. A provider that says
+    "approved" while its own tests fail gets overridden into a rejection. A provider
+    with no required_tests to check against is trusted as before (there's nothing to
+    independently verify).
+
+    `run` is forwarded to `verification.run_required_tests` (defaults to
+    `subprocess.run` there) -- pass a provider's own injected `run` so tests never
+    hit a real subprocess even when a task carries required_tests.
+    """
+    if not approved:
+        return reject_review(root, agent_id, task, findings)
+
+    required_tests = task.get("required_tests") or []
+    worktree = real_worktree(root, task)
+    if required_tests and worktree is not None:
+        kwargs = {"run": run} if run is not None else {}
+        passed, transcript = verification.run_required_tests(worktree, required_tests, **kwargs)
+        log_path = write_log(root, agent_id, task["id"], "verify", prompt="", stdout=transcript, stderr="")
+        task["audit"]["test_log"] = str(log_path.relative_to(root))
+        if not passed:
+            override_findings = list(findings or [])
+            override_findings.append(
+                f"Independent verification failed required_tests {required_tests!r}; "
+                f"see {log_path.relative_to(root)}. Provider's approval was overridden."
+            )
+            return reject_review(root, agent_id, task, override_findings)
+        evidence = f"{evidence} (independently verified: required_tests passed)"
+
+    for criterion in task["acceptance_criteria"]:
+        criterion["verified"] = True
+        criterion["evidence"] = evidence
+    approve_review(root, agent_id, task)
+    return root / "tasks/review" / f"{task['id']}.json"
 
 
 def _write_pull_request_draft(root: Path, task: dict) -> str:

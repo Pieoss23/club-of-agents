@@ -11,6 +11,9 @@ the same code here — see [providers.md](providers.md) and [architecture.md](ar
 backlog -> active -> review -> done
              ^          |
              (blocked exists as a stage directory, not yet wired into any transition)
+             (a path-policy violation or a failed independent verification sends a
+              task back to/keeps it in active -- see below -- without using that
+              directory)
 ```
 
 A task is a JSON file that *moves between directories* — the directory it's in **is**
@@ -46,14 +49,37 @@ Called after `implement()` does its work (real or simulated). If the task has a
 1. `git_ops.commit_all(worktree, "<task-id>: <title>")` — commits everything staged;
    if there's a commit, its sha is appended to `task.audit.commits`.
 2. `git_ops.changed_paths(worktree, main_branch)` + `path_policy.check(...)` against
-   `task.allowed_paths`/`task.forbidden_paths` (fnmatch patterns). **Warn-only by
-   design**: violations get appended to `task.notes` and an event is emitted — the
-   transition is never blocked. (A forbidden-path match always wins over an
-   allowed-path match, even if a path happens to match both.)
+   `task.allowed_paths`/`task.forbidden_paths` (fnmatch patterns). Violations get
+   appended to `task.notes` and a `path_policy.violation` event is emitted for each
+   one. (A forbidden-path match always wins over an allowed-path match, even if a
+   path happens to match both.) **This blocks the transition**: if there are any
+   violations, the task is saved in place and stays in `tasks/active/` (a
+   `task.submission_blocked` event is emitted, `submit_for_review` returns `None`),
+   instead of moving to review. The same owner's next `implement()` tick picks the
+   task back up (it's still theirs, still in `active`) and sees the violation notes
+   via `adapters.prompts.implement_prompt`.
 
 ### `approve_review` (stays in review, sets a flag)
 
-Sets `task.review_approved = True` in place — doesn't move the file.
+Sets `task.review_approved = True` in place — doesn't move the file. Not meant to
+be called directly by a provider's own verdict; see `finalize_review` below.
+
+### `finalize_review` (the provider-verdict gate)
+
+Every real provider's `review()` calls `finalize_review(root, agent_id, task, approved=..., findings=...)`
+instead of calling `approve_review`/`reject_review` itself. A provider's `approved`
+is treated as a *proposal*:
+
+- `approved=False` → always honored immediately, straight to `reject_review`.
+- `approved=True` and `task.required_tests` is empty → honored as-is (nothing to
+  independently check against): acceptance criteria marked verified, `approve_review`.
+- `approved=True` and `task.required_tests` is non-empty → the control plane runs
+  those commands itself in the task's worktree (`verification.run_required_tests`,
+  an injectable-subprocess helper like `adapters/shell.py`'s), writes the transcript
+  to `logs/agents/<agent-id>/<task-id>-verify.log`, and records it at
+  `task.audit.test_log`. Only if every command exits `0` does the approval stand.
+  If any fails, the provider's "approved" is **overridden** into a rejection, with
+  findings naming the failed command and log.
 
 ### `reject_review` (review → active, same owner)
 
@@ -87,8 +113,8 @@ the core stays independent of GitHub). Then moves the file to `tasks/done/` and 
   findings.
 - `.clubs/runtime/events/events.jsonl` — one line per lifecycle event
   (`task.created`, `task.assigned`, `worktree.created`/`worktree.unavailable`,
-  `path_policy.violation`, `task.ready_for_review`, `review.approved`,
-  `review.rejected`, `task.completed`, `provider.failed`, ...).
+  `path_policy.violation`, `task.submission_blocked`, `task.ready_for_review`,
+  `review.approved`, `review.rejected`, `task.completed`, `provider.failed`, ...).
 - `logs/agents/<agent-id>/<task-id>-<capability>.log` — full prompt + stdout/stderr
   for every real-provider call (see [providers.md](providers.md)).
 

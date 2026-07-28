@@ -90,10 +90,8 @@ class ShellProvider(MechanicalAssignMergeMixin):
             raise ProviderError(f"could not parse review response: {error}") from error
 
         if verdict.get("approved"):
-            for criterion in task["acceptance_criteria"]:
-                criterion["verified"] = True
-                criterion["evidence"] = "shell provider review: approved"
             task.setdefault("notes", []).append("Reviewed and approved by shell provider.")
-            workflow.approve_review(root, agent_id, task)
-        else:
-            workflow.reject_review(root, agent_id, task, verdict.get("findings", []))
+        workflow.finalize_review(
+            root, agent_id, task, approved=bool(verdict.get("approved")),
+            findings=verdict.get("findings", []), evidence="shell provider review: approved", run=self.run,
+        )

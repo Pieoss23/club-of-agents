@@ -119,7 +119,9 @@ the `can_code` guard recognize it correctly.
   returning a canned `subprocess.CompletedProcess`; every HTTP-based provider test
   injects `fetch=<fake callable>` returning a fake response with `.read()`. If you add
   a test that needs a new response shape, add a fake, don't loosen this.
-- `python -m pytest -q` — 169 tests as of the provider-expansion/bootstrap round, all
-  fast (no real subprocess, no real network, no `time.sleep` beyond what a couple of
+- `python -m pytest -q` — 182 tests as of the propose/validate-gate round (path
+  policy becomes a blocking gate, `workflow.finalize_review` independently re-runs a
+  task's `required_tests` instead of trusting a provider's verdict), all fast (no
+  real subprocess, no real network, no `time.sleep` beyond what a couple of
   dummy-provider demo tests use for a watchable multi-terminal run, and even those
   default to `work_seconds=0`).

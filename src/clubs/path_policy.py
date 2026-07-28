@@ -1,8 +1,9 @@
-"""Warn-only allowed/forbidden path checking for changed files in a task's worktree.
+"""Allowed/forbidden path checking for changed files in a task's worktree.
 
-Never raises: callers record the returned violations (notes, events) but always
-let the workflow transition proceed, per this project's confirmed "no agent may
-silently expand its scope, but a violation gets flagged rather than blocking".
+Never raises: it only reports violations. What the caller does with them is not
+this module's business -- but as of `workflow.submit_for_review`, a non-empty
+result blocks the active -> review transition (an agent may not silently expand
+its own scope), rather than being logged and waved through.
 """
 
 from __future__ import annotations

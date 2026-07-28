@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from clubs import runtime, tasks, workflow
@@ -137,6 +138,97 @@ def test_assign_task_creates_real_worktree_when_root_is_a_git_repo(git_repo: Pat
     worktree_path = Path(task["owner"]["worktree"])
     assert worktree_path != git_repo
     assert worktree_path.is_dir()
+
+
+def test_submit_for_review_blocks_when_path_policy_violated(git_repo: Path) -> None:
+    initialize_club(answers(git_repo))
+    task = tasks.create_task(git_repo, mission_id="MISSION-001", title="Add greet()", objective="Do something useful.")
+    task["allowed_paths"] = ["docs/**"]
+    workflow.assign_task(git_repo, "coordinator", task, "developer", "developer")
+
+    worktree = Path(task["owner"]["worktree"])
+    (worktree / "out_of_scope.py").write_text("x = 1\n", encoding="utf-8")
+
+    moved = workflow.submit_for_review(git_repo, "developer", task)
+
+    assert moved is None
+    assert (git_repo / "tasks/active" / f"{task['id']}.json").is_file()
+    assert not (git_repo / "tasks/review" / f"{task['id']}.json").exists()
+    saved = tasks.load_task(git_repo / "tasks/active" / f"{task['id']}.json")
+    assert any("out_of_scope.py" in note for note in saved["notes"])
+
+
+def _assign_and_move_to_review(root: Path) -> dict:
+    task = tasks.create_task(root, mission_id="MISSION-001", title="A task", objective="Do something useful.")
+    workflow.assign_task(root, "coordinator", task, "developer", "developer")
+    tasks.move_task(root, task["id"], from_stage="active", to_stage="review")
+    return task
+
+
+def test_finalize_review_rejects_immediately_without_running_tests_when_not_approved(tmp_path: Path) -> None:
+    initialize_club(answers(tmp_path))
+    task = _assign_and_move_to_review(tmp_path)
+    calls = []
+    workflow.finalize_review(tmp_path, "reviewer", task, approved=False, findings=["bad"], run=lambda *a, **k: calls.append(a))
+
+    assert calls == []
+    saved = tasks.load_task(tmp_path / "tasks/active" / f"{task['id']}.json")
+    assert saved["review_approved"] is False
+    assert any("bad" in note for note in saved["notes"])
+
+
+def test_finalize_review_approves_without_required_tests(tmp_path: Path) -> None:
+    initialize_club(answers(tmp_path))
+    task = _assign_and_move_to_review(tmp_path)
+
+    moved = workflow.finalize_review(tmp_path, "reviewer", task, approved=True, evidence="claude review: approved")
+
+    assert moved == tmp_path / "tasks/review" / f"{task['id']}.json"
+    saved = tasks.load_task(moved)
+    assert saved["review_approved"] is True
+    assert all(c["verified"] for c in saved["acceptance_criteria"])
+    assert saved["acceptance_criteria"][0]["evidence"] == "claude review: approved"
+    assert saved["audit"]["test_log"] is None
+
+
+def test_finalize_review_runs_required_tests_and_approves_when_they_pass(git_repo: Path) -> None:
+    initialize_club(answers(git_repo))
+    task = tasks.create_task(git_repo, mission_id="MISSION-001", title="A task", objective="Do something useful.")
+    task["required_tests"] = ["pytest -q"]
+    workflow.assign_task(git_repo, "coordinator", task, "developer", "developer")
+    tasks.move_task(git_repo, task["id"], from_stage="active", to_stage="review")
+
+    def run(args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout="1 passed", stderr="")
+
+    moved = workflow.finalize_review(git_repo, "reviewer", task, approved=True, run=run)
+
+    saved = tasks.load_task(moved)
+    assert saved["review_approved"] is True
+    assert "independently verified" in saved["acceptance_criteria"][0]["evidence"]
+    assert saved["audit"]["test_log"] is not None
+    log_path = git_repo / saved["audit"]["test_log"]
+    assert log_path.is_file()
+    assert "1 passed" in log_path.read_text(encoding="utf-8")
+
+
+def test_finalize_review_overrides_llm_approval_when_required_tests_fail(git_repo: Path) -> None:
+    initialize_club(answers(git_repo))
+    task = tasks.create_task(git_repo, mission_id="MISSION-001", title="A task", objective="Do something useful.")
+    task["required_tests"] = ["pytest -q"]
+    workflow.assign_task(git_repo, "coordinator", task, "developer", "developer")
+    tasks.move_task(git_repo, task["id"], from_stage="active", to_stage="review")
+
+    def run(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="1 failed")
+
+    moved = workflow.finalize_review(git_repo, "reviewer", task, approved=True, run=run)
+
+    assert moved == git_repo / "tasks/active" / f"{task['id']}.json"
+    saved = tasks.load_task(moved)
+    assert saved["review_approved"] is False
+    assert any("Independent verification failed" in note for note in saved["notes"])
+    assert not any(c["verified"] for c in saved["acceptance_criteria"])
 
 
 def test_assign_task_falls_back_to_placeholder_when_not_a_git_repo(tmp_path: Path) -> None:

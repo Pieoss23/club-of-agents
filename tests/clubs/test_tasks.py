@@ -18,6 +18,23 @@ def test_create_task_is_schema_valid_and_in_backlog(tmp_path: Path) -> None:
     assert (tmp_path / "tasks/backlog/TASK-001.json").is_file()
 
 
+def test_create_task_defaults_required_tests_to_empty_list(tmp_path: Path) -> None:
+    initialize_club(answers(tmp_path))
+    task = tasks.create_task(tmp_path, mission_id="MISSION-001", title="Add greet()", objective="Add a greet(name) function with tests.")
+    assert task["required_tests"] == []
+
+
+def test_create_task_persists_required_tests(tmp_path: Path) -> None:
+    initialize_club(answers(tmp_path))
+    task = tasks.create_task(
+        tmp_path, mission_id="MISSION-001", title="Add greet()",
+        objective="Add a greet(name) function with tests.", required_tests=["pytest -q"],
+    )
+    assert task["required_tests"] == ["pytest -q"]
+    saved = tasks.load_task(tmp_path / "tasks/backlog/TASK-001.json")
+    assert saved["required_tests"] == ["pytest -q"]
+
+
 def test_next_task_id_increments_across_stages(tmp_path: Path) -> None:
     initialize_club(answers(tmp_path))
     first = tasks.create_task(tmp_path, mission_id="MISSION-001", title="Add A", objective="First task objective.")

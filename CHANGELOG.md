@@ -5,6 +5,24 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- `club task create` now prompts for zero or more "Required test command" entries,
+  stored on the task's `required_tests`.
+- `workflow.finalize_review`: the single gate every provider's `review()` now goes
+  through instead of calling `approve_review`/`reject_review` on its own verdict. A
+  provider's "approved" is treated as a proposal — when the task has
+  `required_tests`, they're re-run independently in the worktree
+  (`clubs.verification.run_required_tests`) and a failure overrides the provider's
+  approval into a rejection, with the transcript recorded at `task.audit.test_log`.
+
+### Changed
+
+- `workflow.submit_for_review`'s path-policy check is no longer warn-only: a task
+  that edits outside its `allowed_paths`/into `forbidden_paths` never reaches
+  review — it stays in `active` (a new `task.submission_blocked` event is emitted)
+  for the same owner to rework, instead of being flagged and waved through.
+
 ## [0.1.0] - 2026-07-26
 
 ### Added

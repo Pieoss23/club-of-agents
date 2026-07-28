@@ -40,7 +40,10 @@ def next_task_id(root: Path) -> str:
     return f"TASK-{highest + 1:03d}"
 
 
-def create_task(root: Path, *, mission_id: str, title: str, objective: str, priority: str = "medium") -> dict:
+def create_task(
+    root: Path, *, mission_id: str, title: str, objective: str,
+    priority: str = "medium", required_tests: list[str] | None = None,
+) -> dict:
     """Build a schema-valid task dict and write it to tasks/backlog/."""
     result = validate_club(root)
     if not result.ok:
@@ -62,7 +65,7 @@ def create_task(root: Path, *, mission_id: str, title: str, objective: str, prio
         "acceptance_criteria": [
             {"id": "AC-1", "description": objective, "verified": False, "evidence": None},
         ],
-        "required_tests": [],
+        "required_tests": required_tests or [],
         "dependencies": [],
         "risk": {"level": "low", "reasons": [], "reviewers": []},
         "audit": {

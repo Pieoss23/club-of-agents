@@ -55,4 +55,4 @@ class DummyProvider(MechanicalAssignMergeMixin):
         if task is None or task.get("review_approved"):
             return
         task.setdefault("notes", []).append(f"Reviewed and approved by dummy provider ({agent_id}).")
-        workflow.approve_review(root, agent_id, task)
+        workflow.finalize_review(root, agent_id, task, approved=True, evidence="dummy provider")
