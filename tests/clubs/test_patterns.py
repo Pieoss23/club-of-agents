@@ -28,6 +28,7 @@ def test_master_workers_creates_master_and_numbered_workers() -> None:
     assert set(agents) == {"master", "worker-1", "worker-2", "worker-3"}
     assert agents["master"].can_plan is True
     assert agents["master"].can_assign is True
+    assert agents["master"].can_review is True
     assert agents["master"].can_merge is True
     assert agents["worker-1"].can_code is True
     assert agents["worker-1"].can_plan is False

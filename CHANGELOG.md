@@ -26,6 +26,15 @@ All notable changes to this project are documented here. Format loosely follows
   review — it stays in `active` (a new `task.submission_blocked` event is emitted)
   for the same owner to rework, instead of being flagged and waved through.
 
+### Fixed
+
+- `patterns.master_workers` now also grants `master` `can_review`. Previously no
+  agent in this pattern had review capability, but `MechanicalAssignMergeMixin.merge()`
+  always requires `task.review_approved` before integrating — every task decomposed
+  under this pattern silently deadlocked in `tasks/review/` forever, with no error
+  from `club validate` and no crash to notice. Master never has `can_code`, so it
+  never reviews its own work.
+
 ## [0.1.0] - 2026-07-26
 
 ### Added

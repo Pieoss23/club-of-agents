@@ -7,7 +7,7 @@ import jsonschema
 import pytest
 import yaml
 
-from clubs import runtime, tasks
+from clubs import patterns, runtime, tasks
 from clubs.adapters.dummy import DummyProvider
 from clubs.adapters.ollama import OllamaProvider
 from clubs.initializer import initialize_club
@@ -86,6 +86,29 @@ def test_full_lifecycle_ends_in_done_and_is_schema_valid(tmp_path: Path) -> None
 
     schema = json.loads((tmp_path / ".clubs/schemas/task.schema.json").read_text(encoding="utf-8"))
     jsonschema.validate(task, schema)
+
+
+def test_master_workers_lifecycle_reaches_done_without_a_separate_reviewer(tmp_path: Path) -> None:
+    """Regression test: master_workers used to grant nobody can_review, so
+    MechanicalAssignMergeMixin.merge()'s `review_approved` check could never pass --
+    every task deadlocked in tasks/review/ forever. Master now also reviews."""
+    initialize_club(answers(tmp_path, workflow_pattern=patterns.MASTER_WORKERS, agents=patterns.master_workers(2)))
+    create_mission(tmp_path, title="Add greet()", description="Add a greet(name) function with tests.")
+    provider = DummyProvider()
+
+    runtime.run_agent_tick(tmp_path, "master", provider)  # plan -> assign
+    active = list((tmp_path / "tasks/active").glob("TASK-*.json"))
+    assert len(active) == 1
+    assert json.loads(active[0].read_text(encoding="utf-8"))["owner"]["agent_id"] == "worker-1"
+
+    runtime.run_agent_tick(tmp_path, "worker-1", provider)  # implement -> review
+    assert not list((tmp_path / "tasks/active").glob("TASK-*.json"))
+    assert len(list((tmp_path / "tasks/review").glob("TASK-*.json"))) == 1
+
+    runtime.run_agent_tick(tmp_path, "master", provider)  # review -> merge -> done
+    done = list((tmp_path / "tasks/done").glob("TASK-*.json"))
+    assert len(done) == 1
+    assert json.loads(done[0].read_text(encoding="utf-8"))["status"] == "done"
 
 
 def test_race_lost_move_is_a_no_op_not_an_exception(tmp_path: Path) -> None:

@@ -51,11 +51,18 @@ def planner_developer_reviewer_coordinator(role_ids: tuple[str, ...]) -> dict[st
 
 
 def master_workers(worker_count: int) -> dict[str, AgentConfig]:
-    """One master that plans/assigns/merges, N workers that implement."""
+    """One master that plans/assigns/reviews/merges, N workers that implement.
+
+    Master also reviews (not just merges): MechanicalAssignMergeMixin.merge() only
+    ever integrates a task once task.review_approved is true, and nothing else in
+    this pattern can set it -- without can_review here, every task would reach
+    tasks/review/ and then sit there forever, with no agent configured to approve
+    it out.
+    """
     if worker_count < 1:
         raise ValueError("At least one worker is required.")
     agents: dict[str, AgentConfig] = {
-        "master": AgentConfig(role="master", can_plan=True, can_assign=True, can_merge=True),
+        "master": AgentConfig(role="master", can_plan=True, can_assign=True, can_review=True, can_merge=True),
     }
     for index in range(1, worker_count + 1):
         role_id = f"worker-{index}"

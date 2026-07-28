@@ -30,14 +30,18 @@ showing it permanently idle will):
 
 ## 2. Master → Workers
 
-One `master` (plans, assigns, merges), N `worker-1`..`worker-N` (implement):
+One `master` (plans, assigns, reviews, merges), N `worker-1`..`worker-N` (implement):
 
-| role | can_plan | can_code | can_assign | can_merge |
-|---|---|---|---|---|
-| `master` | x | | x | x |
-| `worker-1..N` | | x | | |
+| role | can_plan | can_code | can_review | can_assign | can_merge |
+|---|---|---|---|---|---|
+| `master` | x | | x | x | x |
+| `worker-1..N` | | x | | | |
 
-No reviewer role in this pattern — tasks move straight from implementation to merge.
+No separate reviewer role, but master reviews before merging — `merge()`
+(`adapters/mechanical.py`) only ever integrates a task once `review_approved` is
+true, so a pattern with nobody able to review would deadlock every task in
+`tasks/review/` forever with no error. Master never has `can_code`, so it never
+reviews its own work.
 
 ## 3. Architect → Frontend → Backend → Reviewer
 
