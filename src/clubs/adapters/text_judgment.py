@@ -66,13 +66,11 @@ class TextJudgmentMixin:
             raise ProviderError(f"could not parse review response: {error}") from error
 
         if verdict.get("approved"):
-            for criterion in task["acceptance_criteria"]:
-                criterion["verified"] = True
-                criterion["evidence"] = f"{type(self).__name__} review: approved"
             task.setdefault("notes", []).append(f"Reviewed and approved by {type(self).__name__}.")
-            workflow.approve_review(root, agent_id, task)
-        else:
-            workflow.reject_review(root, agent_id, task, verdict.get("findings", []))
+        workflow.finalize_review(
+            root, agent_id, task, approved=bool(verdict.get("approved")),
+            findings=verdict.get("findings", []), evidence=f"{type(self).__name__} review: approved",
+        )
 
     def configure(self, root: Path, agent_id: str) -> None:
         """Bootstrap the club's roster from the first pending mission's description,

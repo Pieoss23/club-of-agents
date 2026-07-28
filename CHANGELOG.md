@@ -15,6 +15,9 @@ All notable changes to this project are documented here. Format loosely follows
   `required_tests`, they're re-run independently in the worktree
   (`clubs.verification.run_required_tests`) and a failure overrides the provider's
   approval into a rejection, with the transcript recorded at `task.audit.test_log`.
+  Every provider (`claude`/`codex`/`shell`/`dummy`, plus `ollama`/`openai`/
+  `openrouter`/`gemini` via `TextJudgmentMixin`) goes through this gate — no
+  provider calls `approve_review`/`reject_review` directly any more.
 
 ### Changed
 

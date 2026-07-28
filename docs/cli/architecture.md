@@ -28,13 +28,21 @@ src/clubs/
 │                         run_agent_tick -- the one fully-unit-testable poll cycle
 │                         (the `while True: sleep()` wrapper only exists in cli.py).
 ├── workflow.py           The provider-agnostic mechanics of every stage transition:
-│                         assign_task/submit_for_review/approve_review/integrate,
-│                         eligible_assignee, decompose_mission, real_worktree. See
-│                         docs/cli/workflow.md.
+│                         assign_task/submit_for_review/approve_review/reject_review/
+│                         integrate, eligible_assignee, decompose_mission,
+│                         real_worktree. Also finalize_review -- the one place in this
+│                         module that *does* decide something (see below) rather than
+│                         just moving files. See docs/cli/workflow.md.
 ├── git_ops.py            Thin subprocess wrapper: is_git_repo/create_worktree/
 │                         remove_worktree/changed_paths/diff_text/commit_all.
 │                         Raises GitError; callers decide whether that's fatal.
-├── path_policy.py        check(changed, allowed, forbidden) -> warn-only violations.
+├── path_policy.py        check(changed, allowed, forbidden) -> violations, which
+│                         submit_for_review now treats as blocking (see
+│                         docs/cli/workflow.md), not just advisory.
+├── verification.py       run_required_tests(worktree, required_tests) -> (passed,
+│                         transcript) -- injectable-subprocess, the independent check
+│                         finalize_review runs instead of trusting a provider's own
+│                         "approved" verdict.
 └── adapters/
     ├── base.py            The Provider Protocol (plan/assign/implement/review/merge).
     ├── mechanical.py       MechanicalAssignMergeMixin (assign/merge) + pending_missions,
@@ -95,6 +103,14 @@ inheriting `MechanicalAssignMergeMixin` for the mechanical two. Reuse
 and raise `adapters.errors.ProviderError` (never let a raw exception escape — the
 runtime only catches `ProviderError`). Wire the type string into
 `cli._build_provider` and `models.PROVIDER_TYPES`/`validator.py`'s check.
+
+**`review()` must call `workflow.finalize_review(root, agent_id, task, approved=..., findings=...)`**,
+never `workflow.approve_review`/`reject_review` directly — every existing provider
+does this (see `adapters/claude.py` or `adapters/text_judgment.py`). Calling
+`approve_review` directly re-opens the exact gap this project closed: a task with
+`required_tests` would get approved on the provider's word alone, with no
+independent check. This was missed once already (`text_judgment.py` shipped with the
+old direct-call pattern until it was caught and fixed) — don't repeat it.
 
 **If the new provider is text-only** (a chat-completion API with no file-editing
 agency — the shape `ollama.py`/`openai_provider.py`/`openrouter.py`/`gemini.py` follow):
