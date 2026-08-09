@@ -1,0 +1,10 @@
+{
+  "name": "harness-starter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal starter server for the Clubs of Agents evaluation harness. No routes but 404 -- every experiment task adds behavior to this from scratch, in an isolated copy.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
