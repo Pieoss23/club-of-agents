@@ -36,8 +36,8 @@ flowchart LR
     Bus -. coordination .-> Runner
 ```
 
-The repository is both the workspace and the durable coordination layer:
-tasks, messages and audit history remain inspectable through normal Git tools.
+Il repository è sia l'ambiente di lavoro sia il livello di coordinamento persistente:
+task, messaggi e cronologia di audit restano ispezionabili con i normali strumenti Git.
 
 ## Cosa dimostra questo progetto
 
