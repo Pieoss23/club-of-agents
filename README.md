@@ -1,5 +1,10 @@
 # Clubs of Agents (`club`)
 
+[![CI](https://github.com/Pieoss23/club-of-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/Pieoss23/club-of-agents/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-169-2ea44f)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Trasforma un normale repository Git in un ambiente di sviluppo multi-agente:
 più agenti lavorano sullo stesso progetto, ciascuno isolato in un worktree,
 coordinandosi attraverso file versionati invece che attraverso un database o
@@ -9,6 +14,30 @@ un servizio esterno.
 nessun vincolo a un fornitore di modelli: gli agenti possono essere Claude
 Code, Codex, un modello locale via Ollama, uno script shell o un adattatore
 fittizio per i test.
+
+## Architettura in breve
+
+```mermaid
+flowchart LR
+    Human[Developer] --> CLI[club CLI]
+    CLI --> Engine[Workflow engine]
+    Engine --> Tasks[Versioned missions and tasks]
+    Engine --> Bus[Filesystem message bus]
+    Engine --> Runner[Agent runner]
+
+    Runner --> Providers{Provider adapters}
+    Providers --> Claude[Claude / Codex / Gemini]
+    Providers --> APIs[OpenAI / OpenRouter]
+    Providers --> Local[Ollama / shell / test doubles]
+
+    Runner --> Worktrees[Isolated Git worktrees]
+    Worktrees --> Changes[Commits and draft PRs]
+    Tasks -. shared state .-> Worktrees
+    Bus -. coordination .-> Runner
+```
+
+The repository is both the workspace and the durable coordination layer:
+tasks, messages and audit history remain inspectable through normal Git tools.
 
 ## Cosa dimostra questo progetto
 
