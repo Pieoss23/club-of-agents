@@ -1,0 +1,157 @@
+{
+  "id": "TASK-028",
+  "title": "Implement CoA 2.0 swarm vertical slice",
+  "objective": "Deliver a local-first text-only multi-agent orchestration slice with CEO planning, validated DAG scheduling, bounded Ollama inference, persisted memory, evaluation, and final synthesis while preserving the existing CLI.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "architect-implementer",
+    "branch": "agent/architect/TASK-028-swarm-vertical-slice",
+    "worktree": "C:/dev/pi/club-of-agents-v2"
+  },
+  "scope": [
+    "Define the CoA 2.0 architecture and competitive positioning",
+    "Add a typed local-first swarm kernel and Ollama inference routing",
+    "Expose a backward-compatible club swarm run command",
+    "Persist plans, agent memory, task results, evaluations, events, and final output",
+    "Verify the slice with unit, integration, CLI, regression, and reproducible Ollama demo documentation"
+  ],
+  "allowed_paths": [
+    ".gitignore",
+    ".clubs/swarm/runs/**",
+    "AGENTS.md",
+    "ROADMAP_V2.md",
+    "README.md",
+    "pyproject.toml",
+    "docs/02-architecture/**",
+    "docs/03-delivery/**",
+    "docs/04-features/**",
+    "docs/05-decisions/**",
+    "docs/06-handoffs/TASK-028.md",
+    "logs/reviews/TASK-028.md",
+    "logs/tests/TASK-028.md",
+    "reports/**",
+    "research_notes/**",
+    "src/clubs/__init__.py",
+    "src/clubs/cli.py",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-028.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    "experiments/results/**",
+    "tasks/active/TASK-002.json",
+    "tasks/active/TASK-003.json",
+    "tasks/active/TASK-004.json",
+    "tasks/active/TASK-005.json",
+    "tasks/active/TASK-006.json",
+    "tasks/active/TASK-007.json",
+    "tasks/active/TASK-008.json",
+    "tasks/active/TASK-009.json",
+    "tasks/active/TASK-010.json",
+    "tasks/active/TASK-011.json",
+    "tasks/active/TASK-012.json",
+    "tasks/active/TASK-013.json",
+    "tasks/active/TASK-014.json",
+    "tasks/active/TASK-015.json",
+    "tasks/active/TASK-016.json",
+    "tasks/active/TASK-017.json",
+    "tasks/active/TASK-018.json",
+    "tasks/active/TASK-019.json",
+    "tasks/active/TASK-020.json",
+    "tasks/active/TASK-021.json",
+    "tasks/active/TASK-022.json",
+    "tasks/active/TASK-023.json",
+    "tasks/active/TASK-024.json",
+    "tasks/active/TASK-025.json",
+    "tasks/active/TASK-026.json",
+    "tasks/active/TASK-027.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "club swarm run accepts a mission, obtains a structured CEO plan, validates a two-to-five-agent DAG, executes text tasks, and produces a final synthesis.",
+      "verified": true,
+      "evidence": "tests/clubs/test_swarm_cli.py and tests/clubs/test_swarm_engine.py; live Ollama runs documented in docs/03-delivery/SWARM_V2_DEMO.md"
+    },
+    {
+      "id": "AC-2",
+      "description": "The kernel enforces agent, task, dependency, timeout, iteration, retry, and inference-concurrency policies independently of model output.",
+      "verified": true,
+      "evidence": "src/clubs/swarm/policy.py, dag.py, inference.py, engine.py; independent architecture and test reviews"
+    },
+    {
+      "id": "AC-3",
+      "description": "Each run persists its manifest, plan, run-scoped agents, memories, task results, evaluations, ordered events, and final answer on the filesystem.",
+      "verified": true,
+      "evidence": "RunStore integration test and live RUN-20261221T223149-2d348439 with 20 ordered events"
+    },
+    {
+      "id": "AC-4",
+      "description": "Model judgments are stored separately from kernel-observed evidence, and no swarm task can execute shell commands or modify the codebase.",
+      "verified": true,
+      "evidence": "Strict plan schema has no tool field; evaluation records separate model_assessment, policy_accepted, kernel_evidence, and test_evidence"
+    },
+    {
+      "id": "AC-5",
+      "description": "Existing CLI workflows remain compatible and all core, experiment, unit, integration, and CLI tests pass with a simulated inference backend.",
+      "verified": true,
+      "evidence": "Python 3.12: 199/199 core tests and 22/22 experiment tests passed"
+    },
+    {
+      "id": "AC-6",
+      "description": "Architecture, roadmap, agent guidance, competitive positioning, Ollama demo, results, and known limitations are documented.",
+      "verified": true,
+      "evidence": "AGENTS.md, ROADMAP_V2.md, architecture, feature, ADR, demo, and sourced competitive report"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "club swarm run demo against an already-installed Ollama model"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "AGENTS.md",
+    "ROADMAP_V2.md",
+    "CoA 2.0 architecture document",
+    "Competitive positioning report",
+    "Swarm kernel implementation",
+    "Unit and integration tests",
+    "Ollama demo and limitations documentation"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Introduces a new orchestration control plane and persistent runtime format",
+      "Consumes non-deterministic LLM output that must remain subordinate to kernel policy",
+      "Must preserve existing CLI and workflow behavior"
+    ],
+    "reviewers": [
+      "independent-architecture-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-21T22:15:00Z",
+    "completed_at": "2026-12-21T22:42:40Z",
+    "commits": [
+      "f7d265b"
+    ],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-028.md",
+    "handoff": "docs/06-handoffs/TASK-028.md"
+  },
+  "notes": [
+    "Approved by the user after Phase 0 audit.",
+    "No push, integration into main, new model installation, arbitrary shell execution, autonomous repository modification, database, or external multi-agent framework is in scope.",
+    "Independent architecture/security and test/reliability reviews approved after two initial blockers were corrected."
+  ]
+}

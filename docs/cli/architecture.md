@@ -64,6 +64,18 @@ src/clubs/
     ├── openai_provider.py    OpenAIProvider (text-only, OPENAI_API_KEY).
     ├── openrouter.py         OpenRouterProvider (text-only, OPENROUTER_API_KEY).
     └── gemini.py             GeminiProvider (text-only, GEMINI_API_KEY).
+
+src/clubs/swarm/              CoA 2.0 text-only orchestration kernel:
+├── models.py                 Strict plan, agent, task, policy, evidence, and run contracts.
+├── dag.py                    Policy validation and stable topological ordering.
+├── inference.py              Provider-neutral backend, Ollama backend, and inference semaphore.
+├── manager.py                Run-scoped logical agent creation and memory.
+├── scheduler.py              Stable task order and dependency-result delivery.
+├── policy.py                 Hard plan and assessment acceptance rules.
+├── evaluation.py             Separate model judgment, policy decision, and evidence record.
+├── prompts.py                CEO planning, worker, evaluation, repair, and synthesis prompts.
+├── storage.py                Run-scoped JSON/JSONL/Markdown persistence and correlated events.
+└── engine.py                 Mission lifecycle, dependency delivery, bounded revision, synthesis.
 ```
 
 ## The poll tick

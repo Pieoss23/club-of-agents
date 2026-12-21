@@ -26,6 +26,8 @@ from clubs.listener import listen as agent_listen
 from clubs.missions import MissionError, create_mission
 from clubs.models import AgentConfig, DEFAULT_ROLE_IDS, MISSION_PRIORITIES
 from clubs.status import StatusError, collect_status
+from clubs.swarm import SwarmEngine, SwarmError, SwarmPolicy
+from clubs.swarm.inference import InferenceRouter, OllamaBackend, ResourceManager
 from clubs.validator import validate_club
 
 
@@ -33,11 +35,13 @@ app = typer.Typer(name="club", help="Create structured, durable multi-agent deve
 agent_app = typer.Typer(name="agent", help="Inspect and manage club agents.", add_completion=False)
 mission_app = typer.Typer(name="mission", help="Create and manage missions.", add_completion=False)
 task_app = typer.Typer(name="task", help="Create and inspect tasks.", add_completion=False)
+swarm_app = typer.Typer(name="swarm", help="Run bounded local-first CoA 2.0 swarms.", add_completion=False)
 app.add_typer(agent_app, name="agent")
 agent_app.command("ping")(agent_ping)
 agent_app.command("listen")(agent_listen)
 app.add_typer(mission_app, name="mission")
 app.add_typer(task_app, name="task")
+app.add_typer(swarm_app, name="swarm")
 console = Console()
 PATH_OPTION = typer.Option(Path("."), "--path", help="Repository root to operate on.")
 ROLE_NAME_SUGGESTIONS = [*DEFAULT_ROLE_IDS, "architect", "backend", "frontend", "tester", "security", "devops"]
@@ -504,6 +508,56 @@ def task_cleanup(
 ) -> None:
     """Remove Git worktrees/branches for done tasks that still have one on disk."""
     _run_task_cleanup(path, yes)
+
+
+def _run_swarm(
+    mission: str, path: Path, model: str, base_url: str,
+    timeout: int, max_agents: int, max_tasks: int,
+) -> None:
+    root = path.expanduser().resolve()
+    if not (root / ".clubs/club.yaml").is_file():
+        console.print("[red]No club configuration found. Run 'club init' first.[/red]")
+        raise typer.Exit(code=1)
+
+    policy = SwarmPolicy(
+        max_agents=max_agents,
+        max_tasks=max_tasks,
+        inference_timeout_seconds=timeout,
+        max_concurrent_inferences=1,
+    )
+    backend = OllamaBackend(model=model, base_url=base_url.rstrip("/"), timeout=timeout)
+    router = InferenceRouter(
+        backend=backend,
+        resources=ResourceManager(max_concurrent_inferences=policy.max_concurrent_inferences),
+    )
+    console.print(
+        f"[bold]CoA 2.0 swarm[/bold] — Ollama model [cyan]{model}[/cyan], "
+        "one inference at a time"
+    )
+    try:
+        result = SwarmEngine(root, router, policy=policy).run(mission)
+    except SwarmError as error:
+        console.print(f"[red]Swarm failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(f"\n[bold green]Mission completed — {result.run_id}[/bold green]\n")
+    console.print(result.final_answer)
+    console.print("\n[yellow]Model-generated synthesis; not independently verified.[/yellow]")
+    console.print(f"\nArtifacts: [cyan]{result.run_directory}[/cyan]")
+
+
+@swarm_app.command("run")
+def swarm_run(
+    mission: str = typer.Argument(..., help="Mission for the CEO Agent."),
+    path: Path = PATH_OPTION,
+    model: str = typer.Option("qwen3:8b", "--model", help="Already-installed Ollama model."),
+    base_url: str = typer.Option("http://localhost:11434/v1", "--base-url", help="Ollama OpenAI-compatible base URL."),
+    timeout: int = typer.Option(600, "--timeout", min=1, max=3600, help="Seconds allowed per inference call."),
+    max_agents: int = typer.Option(5, "--max-agents", min=2, max=5, help="Maximum temporary specialists."),
+    max_tasks: int = typer.Option(12, "--max-tasks", min=1, max=100, help="Maximum tasks in the CEO plan."),
+) -> None:
+    """Run a text-only mission through the CoA 2.0 bounded swarm kernel."""
+    _run_swarm(mission, path, model, base_url, timeout, max_agents, max_tasks)
 
 
 def main() -> None:

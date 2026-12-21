@@ -73,6 +73,7 @@ club mission create # describe a goal in one sentence
 club task create    # decompose it into a task under that mission
 club agent start developer   # run one agent's poll loop (dummy provider by default)
 club status         # see agents, task counts, missions at a glance
+club swarm run "Analyze this architecture" --model qwen3:8b
 ```
 
 Full walkthrough: [docs/cli/quickstart.md](docs/cli/quickstart.md).
@@ -87,6 +88,8 @@ Full walkthrough: [docs/cli/quickstart.md](docs/cli/quickstart.md).
 - [docs/cli/workflow.md](docs/cli/workflow.md) — the task lifecycle, Git isolation, path policy, PR drafts.
 - [docs/cli/providers.md](docs/cli/providers.md) — dummy/shell/Claude/Codex adapters, including the real, unattended-execution safety notes.
 - [docs/cli/architecture.md](docs/cli/architecture.md) — module map and contributor guide.
+- [docs/02-architecture/SWARM_ENGINE_V2.md](docs/02-architecture/SWARM_ENGINE_V2.md) — CoA 2.0 control plane.
+- [reports/CoA 2 vantaggio competitivo.md](reports/CoA%202%20vantaggio%20competitivo.md) — sourced competitive positioning.
 
 ## Project status
 

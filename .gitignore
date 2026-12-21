@@ -17,3 +17,6 @@ node_modules/
 
 # Scratch/manual-test logs
 server-*.log
+
+# Local CoA 2.0 run artifacts (may contain mission data)
+.clubs/swarm/runs/
