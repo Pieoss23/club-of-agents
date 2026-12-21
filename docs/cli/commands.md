@@ -3,6 +3,18 @@
 Every command accepts `--path PATH` (default `.`) to operate on a club rooted
 somewhere other than the current directory.
 
+## `club swarm run MISSION [--model MODEL] [--base-url URL] [--timeout SECONDS]`
+
+Runs the CoA 2.0 bounded text swarm. A CEO inference proposes a strategy, two-to-five temporary
+specialists, and a task DAG. Python validates the complete plan, executes tasks in dependency order with
+one inference at a time, evaluates each result, and asks the CEO for a final synthesis.
+
+The default model is `qwen3:8b` and must already exist in Ollama. The command never downloads a model.
+It also cannot execute shell commands, edit the repository, or invoke tools. Run artifacts are written
+under `.clubs/swarm/runs/<run-id>/`; the CLI prints the exact path on completion.
+
+See `docs/03-delivery/SWARM_V2_DEMO.md` for a reproducible example and limitations.
+
 ## `club`
 
 No arguments: shows the interactive menu (create/validate/status/list agents/start an

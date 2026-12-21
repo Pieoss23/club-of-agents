@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from clubs.swarm import SwarmEngine, SwarmError, SwarmPolicy
+from clubs.swarm.inference import InferenceRouter, ResourceManager
+
+
+PLAN = json.dumps({
+    "strategy": "Analyze independently, then pass the first result to a critical reviewer.",
+    "agents": [
+        {"id": "analyst", "role": "Architecture analyst", "objective": "Analyze architectural strengths and weaknesses."},
+        {"id": "critic", "role": "Critical reviewer", "objective": "Challenge the analysis and refine recommendations."},
+    ],
+    "tasks": [
+        {
+            "id": "T1", "title": "Analyze architecture",
+            "objective": "Identify architectural strengths, weaknesses, and material risks.",
+            "assigned_agent": "analyst", "dependencies": [],
+            "expected_output": "A concise architecture assessment with priorities.",
+        },
+        {
+            "id": "T2", "title": "Review recommendations",
+            "objective": "Review the architecture assessment and produce refined recommendations.",
+            "assigned_agent": "critic", "dependencies": ["T1"],
+            "expected_output": "A prioritized and evidence-aware recommendation set.",
+        },
+    ],
+})
+ACCEPTED = json.dumps({"accepted": True, "score": 0.9, "findings": [], "rationale": "Meets the requested scope."})
+
+
+@dataclass
+class FakeBackend:
+    responses: list[str]
+    provider_name: str = "fake"
+    model: str = "fake-model"
+    prompts: list[str] = field(default_factory=list)
+
+    timeouts: list[int] = field(default_factory=list)
+
+    def complete(self, prompt: str, *, timeout_seconds: int) -> str:
+        self.prompts.append(prompt)
+        self.timeouts.append(timeout_seconds)
+        if not self.responses:
+            raise AssertionError("unexpected inference call")
+        return self.responses.pop(0)
+
+
+def _engine(tmp_path: Path, responses: list[str]) -> tuple[SwarmEngine, FakeBackend, ResourceManager]:
+    backend = FakeBackend(responses)
+    resources = ResourceManager(max_concurrent_inferences=1)
+    router = InferenceRouter(backend=backend, resources=resources)
+    return SwarmEngine(tmp_path, router, policy=SwarmPolicy(max_plan_retries=0)), backend, resources
+
+
+def test_complete_run_persists_trace_memory_results_and_final(tmp_path: Path) -> None:
+    engine, backend, resources = _engine(
+        tmp_path, [PLAN, "Initial assessment", ACCEPTED, "Refined recommendations", ACCEPTED, "Final CEO synthesis"],
+    )
+
+    result = engine.run("Analyze this architecture and propose improvements")
+
+    run_dir = Path(result.run_directory)
+    assert result.final_answer == "Final CEO synthesis"
+    assert json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["status"] == "completed"
+    assert (run_dir / "plan.json").is_file()
+    assert (run_dir / "agents/analyst/memory.jsonl").is_file()
+    assert (run_dir / "tasks/T2/result.json").is_file()
+    evaluation = json.loads((run_dir / "tasks/T2/evaluation.json").read_text(encoding="utf-8"))
+    assert evaluation["model_assessment"]["accepted"] is True
+    assert evaluation["policy_accepted"] is True
+    assert evaluation["test_evidence"] == []
+    assert {item["kind"] for item in evaluation["kernel_evidence"]} == {
+        "schema_validation", "dependency_delivery", "inference_completion", "artifact_persistence",
+    }
+    assert "Initial assessment" in backend.prompts[3]
+    events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [event["sequence"] for event in events] == list(range(1, len(events) + 1))
+    assert events[-1]["type"] == "run.completed"
+    assert resources.peak_active == 1
+    assert set(backend.timeouts) == {600}
+
+
+def test_rejected_result_is_revised_with_bounded_iteration(tmp_path: Path) -> None:
+    rejected = json.dumps({
+        "accepted": False, "score": 0.3,
+        "findings": ["Add concrete risks"], "rationale": "Too vague.",
+    })
+    engine, backend, _ = _engine(
+        tmp_path,
+        [PLAN, "Vague assessment", rejected, "Assessment with concrete risks", ACCEPTED,
+         "Reviewed recommendations", ACCEPTED, "Final"],
+    )
+
+    result = engine.run("Analyze architecture")
+
+    assert result.results[0].iteration == 2
+    assert "Add concrete risks" in backend.prompts[3]
+
+
+def test_invalid_dag_fails_and_persists_terminal_state(tmp_path: Path) -> None:
+    invalid = json.loads(PLAN)
+    invalid["tasks"][0]["dependencies"] = ["T2"]
+    engine, _, _ = _engine(tmp_path, [json.dumps(invalid)])
+
+    with pytest.raises(SwarmError, match="cycle"):
+        engine.run("Analyze architecture")
+
+    run_dir = next((tmp_path / ".clubs/swarm/runs").iterdir())
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "failed"
+    assert "cycle" in manifest["failure"]
+
+
+def test_kernel_rejects_inconsistent_low_score_approval(tmp_path: Path) -> None:
+    low_score = json.dumps({
+        "accepted": True, "score": 0.0, "findings": [],
+        "rationale": "Claims approval despite a zero score.",
+    })
+    engine, _, _ = _engine(tmp_path, [PLAN, "First", low_score, "Revision", low_score])
+
+    with pytest.raises(SwarmError, match="below the kernel policy threshold"):
+        engine.run("Analyze architecture")
+
+    run_dir = next((tmp_path / ".clubs/swarm/runs").iterdir())
+    evaluation = json.loads((run_dir / "tasks/T1/evaluation.json").read_text(encoding="utf-8"))
+    assert evaluation["model_assessment"]["accepted"] is True
+    assert evaluation["policy_accepted"] is False
+
+
+def test_empty_mission_is_rejected_before_creating_a_run(tmp_path: Path) -> None:
+    engine, _, _ = _engine(tmp_path, [])
+    with pytest.raises(SwarmError, match="must not be empty"):
+        engine.run("   ")
+    assert not (tmp_path / ".clubs/swarm/runs").exists()
+
+
+def test_structured_output_gets_one_bounded_repair(tmp_path: Path) -> None:
+    backend = FakeBackend([
+        "not json", PLAN, "Initial assessment", ACCEPTED,
+        "Refined recommendations", ACCEPTED, "Final",
+    ])
+    resources = ResourceManager(max_concurrent_inferences=1)
+    engine = SwarmEngine(
+        tmp_path, InferenceRouter(backend=backend, resources=resources),
+        policy=SwarmPolicy(max_plan_retries=1),
+    )
+
+    result = engine.run("Analyze architecture")
+
+    assert result.final_answer == "Final"
+    assert "failed strict JSON schema validation" in backend.prompts[1]
+
+
+def test_global_event_forwarding_failure_is_local_audit_not_run_failure(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("clubs.swarm.storage.messaging.emit_event", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("locked")))
+    engine, _, _ = _engine(
+        tmp_path, [PLAN, "Initial assessment", ACCEPTED, "Refined recommendations", ACCEPTED, "Final"],
+    )
+
+    result = engine.run("Analyze architecture")
+
+    events_path = Path(result.run_directory) / "events.jsonl"
+    events = [json.loads(line) for line in events_path.read_text(encoding="utf-8").splitlines()]
+    assert any(event["type"] == "event.forwarding_failed" for event in events)
+    assert json.loads((Path(result.run_directory) / "manifest.json").read_text(encoding="utf-8"))["status"] == "completed"
+
+
+def test_router_resources_cannot_exceed_kernel_policy(tmp_path: Path) -> None:
+    backend = FakeBackend([])
+    router = InferenceRouter(backend=backend, resources=ResourceManager(max_concurrent_inferences=2))
+    with pytest.raises(SwarmError, match="concurrency exceeds"):
+        SwarmEngine(tmp_path, router, policy=SwarmPolicy(max_concurrent_inferences=1))

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clubs-of-agents"
-version = "0.1.0"
+version = "2.0.0"
 description = "Create durable, structured multi-agent development environments."
 readme = "README.md"
 requires-python = ">=3.12"
