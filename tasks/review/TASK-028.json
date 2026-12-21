@@ -142,7 +142,9 @@
   "audit": {
     "started_at": "2026-12-21T22:15:00Z",
     "completed_at": "2026-12-21T22:42:40Z",
-    "commits": [],
+    "commits": [
+      "f7d265b"
+    ],
     "pull_request": null,
     "test_log": "logs/tests/TASK-028.md",
     "handoff": "docs/06-handoffs/TASK-028.md"
