@@ -1,0 +1,9 @@
+{
+  "id": "MSG-34fccc0ae522",
+  "from": "master",
+  "to": "coordinator",
+  "type": "review.approved",
+  "task_id": "TASK-001",
+  "timestamp": "2026-07-28T20:32:45.191193+00:00",
+  "payload": {}
+}
