@@ -28,12 +28,16 @@ documented demo; v1 CLI regressions remain green.
 
 ## V2.1 — recovery and operational hardening
 
-- Resume an interrupted run from persisted state with idempotent transitions.
+- Implemented in TASK-029: resume a failed/interrupted run with a validated plan, reusing an accepted
+  task prefix and preserving event/inference sequencing.
+- Implemented in TASK-029: read-only `swarm list`, `swarm show`, and `swarm events` commands.
+- Implemented in TASK-029: manifest/event schema version 1 with backward reading of v2.0 artifacts.
 - Cancellation, per-run budgets, token/latency accounting, and stale-lock recovery.
-- Event schema versioning and integrity checks.
+- Journal/manifest integrity hashes or signatures and migration tooling beyond schema version 1.
 - Stronger structured-output repair and provider health diagnostics.
 - Configurable ready-queue scheduling while preserving the default concurrency of one.
-- Read-only run inspection commands: `swarm list`, `swarm show`, and `swarm events`.
+- Future recovery work: resume partially evaluated tasks, broader artifact signatures, concurrent-writer exclusion,
+  and crash-safe cancellation.
 
 ## V2.2 — evaluation and evidence
 

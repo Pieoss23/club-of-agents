@@ -28,6 +28,7 @@ from clubs.models import AgentConfig, DEFAULT_ROLE_IDS, MISSION_PRIORITIES
 from clubs.status import StatusError, collect_status
 from clubs.swarm import SwarmEngine, SwarmError, SwarmPolicy
 from clubs.swarm.inference import InferenceRouter, OllamaBackend, ResourceManager
+from clubs.swarm.repository import RunArtifactError, RunRepository
 from clubs.validator import validate_club
 
 
@@ -546,6 +547,21 @@ def _run_swarm(
     console.print(f"\nArtifacts: [cyan]{result.run_directory}[/cyan]")
 
 
+def _swarm_root(path: Path) -> Path:
+    root = path.expanduser().resolve()
+    if not (root / ".clubs/club.yaml").is_file():
+        console.print("[red]No club configuration found. Run 'club init' first.[/red]")
+        raise typer.Exit(code=1)
+    return root
+
+
+def _print_swarm_result(result) -> None:
+    console.print(f"\n[bold green]Mission completed — {result.run_id}[/bold green]\n")
+    console.print(result.final_answer)
+    console.print("\n[yellow]Model-generated synthesis; not independently verified.[/yellow]")
+    console.print(f"\nArtifacts: [cyan]{result.run_directory}[/cyan]")
+
+
 @swarm_app.command("run")
 def swarm_run(
     mission: str = typer.Argument(..., help="Mission for the CEO Agent."),
@@ -558,6 +574,98 @@ def swarm_run(
 ) -> None:
     """Run a text-only mission through the CoA 2.0 bounded swarm kernel."""
     _run_swarm(mission, path, model, base_url, timeout, max_agents, max_tasks)
+
+
+@swarm_app.command("list")
+def swarm_list(path: Path = PATH_OPTION) -> None:
+    """List persisted swarm runs without invoking inference."""
+    root = _swarm_root(path)
+    try:
+        summaries = RunRepository(root).list_runs()
+    except RunArtifactError as error:
+        console.print(f"[red]Cannot list runs:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    if not summaries:
+        console.print("No swarm runs found.")
+        return
+    for summary in summaries:
+        mission = summary.mission if summary.error is None else summary.error
+        console.print(f"[bold]{summary.run_id}[/bold]  {summary.status}  {summary.model}")
+        console.print(f"  {summary.updated_at}  {mission[:100]}")
+
+
+@swarm_app.command("show")
+def swarm_show(run_id: str, path: Path = PATH_OPTION) -> None:
+    """Show validated manifest, plan, and final artifact for one run."""
+    root = _swarm_root(path)
+    repository = RunRepository(root)
+    try:
+        manifest = repository.load_manifest(run_id)
+        store = repository.open(run_id)
+        plan = repository.load_plan(run_id) if (store.path / "plan.json").is_file() else None
+        final = store.read_json("final.json") if (store.path / "final.json").is_file() else None
+    except (RunArtifactError, ValueError) as error:
+        console.print(f"[red]Cannot inspect run:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    console.print_json(data={
+        "manifest": manifest.model_dump(mode="json"),
+        "plan": plan.model_dump(mode="json") if plan is not None else None,
+        "final": final,
+    })
+
+
+@swarm_app.command("events")
+def swarm_events(
+    run_id: str,
+    path: Path = PATH_OPTION,
+    event_type: str | None = typer.Option(None, "--type", help="Filter by exact event type."),
+) -> None:
+    """Print the validated ordered event journal for one run."""
+    root = _swarm_root(path)
+    try:
+        events = RunRepository(root).load_events(run_id)
+    except RunArtifactError as error:
+        console.print(f"[red]Cannot inspect events:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    filtered = [event for event in events if event_type is None or event.get("type") == event_type]
+    for event in filtered:
+        console.print_json(data=event)
+    if not filtered:
+        console.print("No matching events.")
+
+
+@swarm_app.command("resume")
+def swarm_resume(
+    run_id: str,
+    path: Path = PATH_OPTION,
+    base_url: str = typer.Option("http://localhost:11434/v1", "--base-url", help="Ollama OpenAI-compatible base URL."),
+) -> None:
+    """Resume a recoverable failed or interrupted Ollama run."""
+    root = _swarm_root(path)
+    repository = RunRepository(root)
+    try:
+        manifest = repository.load_manifest(run_id)
+        policy = repository.load_policy(run_id)
+    except RunArtifactError as error:
+        console.print(f"[red]Cannot resume run:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    if manifest.provider != "ollama":
+        console.print(f"[red]Cannot resume run:[/red] provider '{manifest.provider}' is not supported by this CLI command.")
+        raise typer.Exit(code=1)
+    backend = OllamaBackend(
+        model=manifest.model, base_url=base_url.rstrip("/"),
+        timeout=policy.inference_timeout_seconds,
+    )
+    router = InferenceRouter(
+        backend=backend,
+        resources=ResourceManager(max_concurrent_inferences=policy.max_concurrent_inferences),
+    )
+    try:
+        result = SwarmEngine(root, router, policy=policy).resume(run_id)
+    except SwarmError as error:
+        console.print(f"[red]Resume failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+    _print_swarm_result(result)
 
 
 def main() -> None:

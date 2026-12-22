@@ -19,6 +19,7 @@ from clubs.swarm.models import (
 )
 from clubs.swarm.policy import PolicyEngine
 from clubs.swarm.prompts import evaluation_prompt, planning_prompt, repair_prompt, synthesis_prompt, task_prompt
+from clubs.swarm.repository import RunArtifactError, RunRepository
 from clubs.swarm.storage import RunStore
 from clubs.swarm.scheduler import TaskScheduler
 
@@ -106,102 +107,149 @@ class SwarmEngine:
             self.policy_engine.validate_plan(plan)
             store.write_json("plan.json", plan)
             store.emit("plan.validated", agents=len(plan.agents), tasks=len(plan.tasks))
+            return self._execute(store, manifest, plan, create_agents=True)
+        except Exception as error:
+            self._record_failure(store, manifest, error)
+            self._raise_swarm_error(error)
 
-            manager = SwarmManager(store)
-            scheduler = TaskScheduler(plan)
-            evaluator = EvaluationEngine(self.policy_engine)
-            agents = manager.create_agents(plan, mission)
-
-            manifest = store.update_manifest(manifest, status="running")
-            results_by_task: dict[str, TaskResult] = {}
-            evaluations: list[EvaluationRecord] = []
-
-            for task in scheduler.ordered_tasks():
-                agent = agents[task.assigned_agent]
-                dependency_results = scheduler.dependency_results(task, results_by_task)
-                store.write_json(
-                    f"tasks/{task.id}/input.json",
-                    {"task": task.model_dump(mode="json"), "dependency_results": dependency_results},
+    def resume(self, run_id: str) -> SwarmRunResult:
+        repository = RunRepository(self.root)
+        try:
+            manifest = repository.load_manifest(run_id)
+            if manifest.status == "completed":
+                raise SwarmError(f"run {run_id} is already completed")
+            persisted_policy = repository.load_policy(run_id)
+            if persisted_policy != self.policy:
+                raise SwarmError(f"run {run_id} policy does not match the current kernel policy")
+            if manifest.provider != self.router.provider_name or manifest.model != self.router.model:
+                raise SwarmError(
+                    f"run {run_id} requires {manifest.provider}/{manifest.model}, got "
+                    f"{self.router.provider_name}/{self.router.model}"
                 )
-                manager.remember_task(agent.id, task.id, dependency_results)
-                store.emit("task.started", task_id=task.id, agent_id=agent.id)
+            plan = repository.load_plan(run_id)
+            self.policy_engine.validate_plan(plan)
+            repository.load_events(run_id)
+            results, evaluations = repository.load_accepted_results(run_id, plan, persisted_policy)
+            store = repository.open(run_id)
+        except (RunArtifactError, PlanValidationError, ValueError) as error:
+            raise SwarmError(str(error)) from error
 
-                assessment: ModelAssessment | None = None
-                result: TaskResult | None = None
-                evaluation: EvaluationRecord | None = None
-                policy_accepted = False
-                policy_feedback: list[str] = []
-                for iteration in range(1, self.policy.max_task_iterations + 1):
-                    output = self._infer(
-                        store, f"task-{task.id}-iteration-{iteration}",
-                        task_prompt(mission, plan.strategy, agent, task, dependency_results, policy_feedback),
-                    )
-                    result = TaskResult(
-                        task_id=task.id, agent_id=agent.id,
-                        iteration=iteration, content=output.strip(),
-                    )
-                    store.write_json(f"tasks/{task.id}/result.json", result)
-                    assessment = self._structured(
-                        store, f"evaluation-{task.id}-iteration-{iteration}",
-                        evaluation_prompt(mission, task, result, dependency_results), ModelAssessment,
-                    )
-                    evaluation, decision = evaluator.record(task.id, assessment, len(dependency_results))
-                    policy_feedback = decision.reasons
-                    policy_accepted = decision.accepted
-                    store.write_json(f"tasks/{task.id}/evaluation.json", evaluation)
-                    store.emit(
-                        "task.evaluated", task_id=task.id, iteration=iteration,
-                        model_accepted=assessment.accepted, policy_accepted=policy_accepted,
-                        score=assessment.score,
-                    )
-                    if policy_accepted:
-                        break
-
-                if result is None or assessment is None or evaluation is None:
-                    raise SwarmError(f"task {task.id} produced no result")
-                if not policy_accepted:
-                    raise SwarmError(
-                        f"task {task.id} was rejected after {self.policy.max_task_iterations} iteration(s): "
-                        f"{'; '.join(policy_feedback) or assessment.rationale}"
-                    )
-
-                results_by_task[task.id] = result
-                evaluations.append(evaluation)
-                manager.remember_result(result, assessment)
-                store.emit("task.completed", task_id=task.id, agent_id=agent.id)
-
-            manifest = store.update_manifest(manifest, status="synthesizing")
-            ordered_results = [results_by_task[task.id] for task in scheduler.ordered_tasks()]
-            final_answer = self._infer(
-                store, "ceo-synthesis", synthesis_prompt(mission, plan, ordered_results, evaluations),
-            ).strip()
-            store.write_json(
-                "final.json",
-                {
-                    "answer": final_answer,
-                    "model_generated": True,
-                    "independently_verified": False,
-                    "source_task_ids": [result.task_id for result in ordered_results],
-                },
-            )
-            store.write_text(
-                "final.md",
-                "# CEO synthesis\n\n> Model-generated; not independently verified.\n\n" + final_answer + "\n",
-            )
-            manifest = store.update_manifest(manifest, status="completed")
-            store.emit("run.completed", tasks=len(ordered_results))
-            return SwarmRunResult(
-                run_id=store.run_id, final_answer=final_answer,
-                run_directory=str(store.path), plan=plan,
-                results=ordered_results, evaluations=evaluations,
+        try:
+            store.emit("run.resumed", reused_tasks=len(results), prior_status=manifest.status)
+            manifest = store.update_manifest(manifest, status="running", failure=None)
+            return self._execute(
+                store, manifest, plan, create_agents=False,
+                results_by_task=results, evaluations=evaluations,
             )
         except Exception as error:
-            with suppress(Exception):
-                store.update_manifest(manifest, status="failed", failure=str(error))
-            with suppress(Exception):
-                store.emit("run.failed", reason=str(error)[:2000])
-            if isinstance(error, SwarmError):
-                raise
-            if isinstance(error, PlanValidationError):
-                raise SwarmError(str(error)) from error
-            raise SwarmError(str(error)) from error
+            self._record_failure(store, manifest, error)
+            self._raise_swarm_error(error)
+
+    def _execute(
+        self, store: RunStore, manifest: RunManifest, plan: CEOPlan, *, create_agents: bool,
+        results_by_task: dict[str, TaskResult] | None = None,
+        evaluations: list[EvaluationRecord] | None = None,
+    ) -> SwarmRunResult:
+        mission = manifest.mission
+        manager = SwarmManager(store)
+        scheduler = TaskScheduler(plan)
+        evaluator = EvaluationEngine(self.policy_engine)
+        agents = manager.create_agents(plan, mission) if create_agents else {agent.id: agent for agent in plan.agents}
+        manifest = store.update_manifest(manifest, status="running", failure=None)
+        results_by_task = dict(results_by_task or {})
+        evaluations = list(evaluations or [])
+
+        for task in scheduler.ordered_tasks():
+            if task.id in results_by_task:
+                store.emit("task.reused", task_id=task.id, agent_id=task.assigned_agent)
+                continue
+            agent = agents[task.assigned_agent]
+            dependency_results = scheduler.dependency_results(task, results_by_task)
+            store.write_json(
+                f"tasks/{task.id}/input.json",
+                {"task": task.model_dump(mode="json"), "dependency_results": dependency_results},
+            )
+            manager.remember_task(agent.id, task.id, dependency_results)
+            store.emit("task.started", task_id=task.id, agent_id=agent.id)
+
+            assessment: ModelAssessment | None = None
+            result: TaskResult | None = None
+            evaluation: EvaluationRecord | None = None
+            policy_accepted = False
+            policy_feedback: list[str] = []
+            for iteration in range(1, self.policy.max_task_iterations + 1):
+                output = self._infer(
+                    store, f"task-{task.id}-iteration-{iteration}",
+                    task_prompt(mission, plan.strategy, agent, task, dependency_results, policy_feedback),
+                )
+                result = TaskResult(
+                    task_id=task.id, agent_id=agent.id,
+                    iteration=iteration, content=output.strip(),
+                )
+                store.write_json(f"tasks/{task.id}/result.json", result)
+                assessment = self._structured(
+                    store, f"evaluation-{task.id}-iteration-{iteration}",
+                    evaluation_prompt(mission, task, result, dependency_results), ModelAssessment,
+                )
+                evaluation, decision = evaluator.record(task.id, result, assessment, len(dependency_results))
+                policy_feedback = decision.reasons
+                policy_accepted = decision.accepted
+                store.write_json(f"tasks/{task.id}/evaluation.json", evaluation)
+                store.emit(
+                    "task.evaluated", task_id=task.id, iteration=iteration,
+                    model_accepted=assessment.accepted, policy_accepted=policy_accepted,
+                    score=assessment.score,
+                )
+                if policy_accepted:
+                    break
+
+            if result is None or assessment is None or evaluation is None:
+                raise SwarmError(f"task {task.id} produced no result")
+            if not policy_accepted:
+                raise SwarmError(
+                    f"task {task.id} was rejected after {self.policy.max_task_iterations} iteration(s): "
+                    f"{'; '.join(policy_feedback) or assessment.rationale}"
+                )
+            results_by_task[task.id] = result
+            evaluations.append(evaluation)
+            manager.remember_result(result, assessment)
+            store.emit("task.completed", task_id=task.id, agent_id=agent.id)
+
+        manifest = store.update_manifest(manifest, status="synthesizing")
+        ordered_results = [results_by_task[task.id] for task in scheduler.ordered_tasks()]
+        final_answer = self._infer(
+            store, "ceo-synthesis", synthesis_prompt(mission, plan, ordered_results, evaluations),
+        ).strip()
+        store.write_json(
+            "final.json",
+            {
+                "answer": final_answer,
+                "model_generated": True,
+                "independently_verified": False,
+                "source_task_ids": [result.task_id for result in ordered_results],
+            },
+        )
+        store.write_text(
+            "final.md",
+            "# CEO synthesis\n\n> Model-generated; not independently verified.\n\n" + final_answer + "\n",
+        )
+        store.update_manifest(manifest, status="completed", failure=None)
+        store.emit("run.completed", tasks=len(ordered_results))
+        return SwarmRunResult(
+            run_id=store.run_id, final_answer=final_answer,
+            run_directory=str(store.path), plan=plan,
+            results=ordered_results, evaluations=evaluations,
+        )
+
+    @staticmethod
+    def _record_failure(store: RunStore, manifest: RunManifest, error: Exception) -> None:
+        with suppress(Exception):
+            store.update_manifest(manifest, status="failed", failure=str(error))
+        with suppress(Exception):
+            store.emit("run.failed", reason=str(error)[:2000])
+
+    @staticmethod
+    def _raise_swarm_error(error: Exception) -> None:
+        if isinstance(error, SwarmError):
+            raise error
+        raise SwarmError(str(error)) from error

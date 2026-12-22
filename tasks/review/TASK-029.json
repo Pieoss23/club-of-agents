@@ -1,0 +1,131 @@
+{
+  "id": "TASK-029",
+  "title": "Add swarm recovery and run inspection",
+  "objective": "Make CoA 2.0 runs inspectable and resumable after a recoverable failure without repeating already accepted tasks or weakening provider, policy, and audit boundaries.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-029-swarm-recovery-inspection",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Add read-only CLI commands to list, show, and inspect events for persisted swarm runs",
+    "Add idempotent resume for failed or interrupted runs that already contain a validated plan",
+    "Reuse accepted task results and continue event sequencing without replaying completed work",
+    "Validate provider, model, policy, run identifiers, and persisted artifacts before recovery",
+    "Version new manifests and events while retaining compatibility with v2.0 run artifacts",
+    "Document recovery semantics, unsupported states, verification evidence, and limitations"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "ROADMAP_V2.md",
+    "docs/02-architecture/SWARM_ENGINE_V2.md",
+    "docs/03-delivery/SWARM_V2_DEMO.md",
+    "docs/04-features/FEATURE-029-swarm-recovery.md",
+    "docs/06-handoffs/TASK-029.md",
+    "docs/cli/architecture.md",
+    "docs/cli/commands.md",
+    "logs/reviews/TASK-029.md",
+    "logs/tests/TASK-029.md",
+    "src/clubs/cli.py",
+    "src/clubs/swarm/**",
+    "tasks/active/TASK-029.json",
+    "tasks/review/TASK-029.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "club swarm list, show, and events inspect persisted runs without invoking inference or mutating run artifacts.",
+      "verified": true,
+      "evidence": "test_swarm_inspection_commands_are_read_only; test_swarm_show_supports_failure_before_plan"
+    },
+    {
+      "id": "AC-2",
+      "description": "club swarm resume continues a failed run with a validated plan, skips policy-accepted tasks, executes remaining tasks, and completes synthesis in the same run directory.",
+      "verified": true,
+      "evidence": "test_failed_run_resumes_without_replaying_accepted_task; test_synthesis_failure_reuses_all_tasks_and_only_retries_synthesis; CLI resume test"
+    },
+    {
+      "id": "AC-3",
+      "description": "Resume rejects completed runs, missing or invalid plans, incompatible provider/model/policy, corrupt accepted artifacts, and unsafe run identifiers with clear errors.",
+      "verified": true,
+      "evidence": "engine/repository rejection tests (completed, partial, policy, digest, forged acceptance, evidence set, symlink)"
+    },
+    {
+      "id": "AC-4",
+      "description": "Event sequence numbers remain strictly increasing across recovery and new manifests/events carry a schema version while v2.0 artifacts remain readable.",
+      "verified": true,
+      "evidence": "contiguous sequence assertions; v2.0 readability and future-version rejection tests"
+    },
+    {
+      "id": "AC-5",
+      "description": "Unit, integration, CLI, regression, and fault-injection tests pass on Python 3.12 without contacting a live provider.",
+      "verified": true,
+      "evidence": "217 core + 22 experiment tests pass on Python 3.12 (logs/tests/TASK-029.md)"
+    },
+    {
+      "id": "AC-6",
+      "description": "Recovery behavior, operational commands, risks, unsupported states, and rollback are documented.",
+      "verified": true,
+      "evidence": "docs/04-features/FEATURE-029-swarm-recovery.md; docs/cli/commands.md; docs/06-handoffs/TASK-029.md"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-028"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-22T20:56:09Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-029.md",
+    "handoff": "docs/06-handoffs/TASK-029.md"
+  },
+  "notes": [
+    "Authorized by the user after TASK-028 reached review.",
+    "The branch starts from local reviewed commit dd63cd0 and intentionally excludes three unrelated remote commits containing runtime/results artifacts and a README change.",
+    "No push, merge, model installation, database, external multi-agent framework, shell agency, or autonomous code modification is in scope.",
+    "Independent runtime/test reviews pending; logs/reviews/TASK-029.md not yet created."
+  ]
+}

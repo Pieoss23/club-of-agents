@@ -141,8 +141,33 @@ that assessment as a test result.
 └── final.md
 ```
 
-JSON snapshots use temporary-file replacement. JSONL files are single-writer in this increment. A later
-recovery increment will add schema versions, integrity data, stale-lock handling, and resume semantics.
+JSON snapshots use temporary-file replacement. JSONL files are single-writer in this increment. Manifest
+and events use schema version 1, and each accepted evaluation binds the canonical task result with SHA-256.
+Later increments will add journal/manifest signatures, stale-lock handling, and broader resume semantics.
+
+### Recovery and inspection
+
+`RunRepository` is the validated read boundary for persisted artifacts. It opens only kernel-valid run
+identifiers, validates manifest/run identity and contiguous event sequencing, and parses plans, policies,
+results, and evaluations back through their strict Pydantic contracts.
+
+Resume is deliberately fail-closed:
+
+1. reject a completed run;
+2. require the same provider, model, and exact persisted policy;
+3. require a valid plan and event journal;
+4. load only a contiguous topological prefix of task result/evaluation pairs with
+   `policy_accepted: true`;
+5. recompute the policy decision, verify its persisted reasons, require the full kernel-evidence set, and
+   verify the result SHA-256 stored by its evaluation;
+6. reject partial result/evaluation pairs, rejected evaluations, missing legacy digests, or accepted tasks
+   after a gap;
+7. reopen the existing store, continue event and inference sequence numbers, emit `run.resumed`, mark
+   accepted tasks `task.reused`, and execute the remaining suffix.
+
+This supports failure before a task result is persisted and failure during final synthesis. Recovery from
+a result persisted without its evaluation is currently rejected because replay semantics would be
+ambiguous. Inspection commands never open an inference backend and are tested not to alter run bytes.
 
 ## Provider compatibility
 
@@ -163,14 +188,16 @@ Manager concurrency exceeds policy.
 
 ## Known limitations
 
-- No resume after process termination.
+- Resume requires a persisted validated plan and an unambiguous accepted task prefix; partially evaluated
+  tasks are not yet recoverable.
 - No streaming or token accounting.
-- No context-window budgeting or output-size cap yet.
+- No context-window/token budgeting yet; a character cap is enforced after the backend returns its response.
 - One process and one inference at a time.
 - Evaluation quality is constrained by the same model unless future routing selects an independent model.
 - Full prompts and outputs are persisted without redaction.
 - Ollama structured output is prompted and validated rather than requested through a provider-native JSON schema.
 - Logical agents do not execute tools or change external state.
+- There is no multi-process writer lock for a run; operators must not resume the same run concurrently.
 - `final.json` labels the CEO synthesis `independently_verified: false`; task acceptance does not prove
   that the synthesis introduced no new claims.
 

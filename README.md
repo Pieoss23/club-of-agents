@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Pieoss23/club-of-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/Pieoss23/club-of-agents/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-199-2ea44f)
+![Tests](https://img.shields.io/badge/tests-217-2ea44f)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Trasforma un normale repository Git in un ambiente di sviluppo multi-agente:
@@ -24,6 +24,16 @@ risorse o transizioni di stato.
 
 ```powershell
 club swarm run "Analizza questa architettura e proponi miglioramenti" --model qwen3:8b
+```
+
+Le run persistite possono essere ispezionate e, quando contengono già un piano validato e uno stato non
+ambiguo, riprese senza rieseguire i task già accettati:
+
+```powershell
+club swarm list
+club swarm show RUN-...
+club swarm events RUN-...
+club swarm resume RUN-...
 ```
 
 La prima slice è intenzionalmente text-only: nessuna shell, modifica autonoma del repository o tool
@@ -57,7 +67,7 @@ task, messaggi e cronologia di audit restano ispezionabili con i normali strumen
 
 ## Cosa dimostra questo progetto
 
-- **199 test automatici**, eseguibili con `python -m pytest -q`, più 22 test dell'harness sperimentale.
+- **217 test automatici**, eseguibili con `python -m pytest -q`, più 22 test dell'harness sperimentale.
 - **Architettura a provider intercambiabili.** Nove adattatori — Claude,
   Codex, Gemini, OpenAI, OpenRouter, Ollama, shell, più due fittizi — dietro
   un'unica interfaccia. Il motore di workflow non sa quale modello sta
@@ -113,7 +123,7 @@ All 10 milestones from the original design brief are implemented: CLI skeleton, 
 wizard, validation, status, missions/tasks, the filesystem message bus, the agent
 runner, the stage-transition workflow engine, Git worktree isolation, and provider
 adapters (shell/Claude/Codex). CoA 2.0 adds the bounded text swarm without removing those workflows.
-See `python -m pytest -q` (199 tests) for the current regression suite.
+See `python -m pytest -q` (217 tests) for the current regression suite.
 
 ## The dogfooded example project
 

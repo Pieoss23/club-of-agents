@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from clubs.swarm.models import EvaluationRecord, KernelEvidence, ModelAssessment
+from clubs.swarm.models import EvaluationRecord, KernelEvidence, ModelAssessment, TaskResult, task_result_sha256
 from clubs.swarm.policy import PolicyDecision, PolicyEngine
 
 
@@ -10,13 +10,16 @@ class EvaluationEngine:
     def __init__(self, policy: PolicyEngine) -> None:
         self.policy = policy
 
-    def record(self, task_id: str, assessment: ModelAssessment, dependency_count: int) -> tuple[EvaluationRecord, PolicyDecision]:
+    def record(
+        self, task_id: str, result: TaskResult, assessment: ModelAssessment, dependency_count: int,
+    ) -> tuple[EvaluationRecord, PolicyDecision]:
         decision = self.policy.evaluate_assessment(assessment)
         record = EvaluationRecord(
             task_id=task_id,
             model_assessment=assessment,
             policy_accepted=decision.accepted,
             policy_reasons=decision.reasons,
+            result_sha256=task_result_sha256(result),
             kernel_evidence=[
                 KernelEvidence(
                     kind="schema_validation",

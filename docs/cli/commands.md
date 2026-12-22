@@ -15,6 +15,27 @@ under `.clubs/swarm/runs/<run-id>/`; the CLI prints the exact path on completion
 
 See `docs/03-delivery/SWARM_V2_DEMO.md` for a reproducible example and limitations.
 
+## `club swarm list [--path PATH]`
+
+Lists persisted runs with full run ID, status, model, update time, and mission. Does not invoke inference
+or change artifacts. Corrupt run directories are displayed as such rather than silently omitted.
+
+## `club swarm show RUN_ID [--path PATH]`
+
+Prints the validated manifest, optional plan, and optional final artifact as JSON. A run that failed before
+planning can still be shown with `plan: null`.
+
+## `club swarm events RUN_ID [--type EVENT_TYPE] [--path PATH]`
+
+Prints the validated ordered JSONL event stream, optionally filtered by exact event type. Non-contiguous
+or cross-run events are rejected.
+
+## `club swarm resume RUN_ID [--base-url URL] [--path PATH]`
+
+Resumes an Ollama run in the same directory using its persisted model and policy. Fully accepted tasks
+are reused; remaining tasks and synthesis continue with monotonically increasing event/inference
+sequences. Ambiguous or incompatible state is rejected. Concurrent resume of the same run is unsupported.
+
 ## `club`
 
 No arguments: shows the interactive menu (create/validate/status/list agents/start an

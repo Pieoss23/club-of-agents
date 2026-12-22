@@ -73,6 +73,7 @@ src/clubs/swarm/              CoA 2.0 text-only orchestration kernel:
 ├── scheduler.py              Stable task order and dependency-result delivery.
 ├── policy.py                 Hard plan and assessment acceptance rules.
 ├── evaluation.py             Separate model judgment, policy decision, and evidence record.
+├── repository.py             Validated read/inspection boundary and recoverable accepted-task prefix.
 ├── prompts.py                CEO planning, worker, evaluation, repair, and synthesis prompts.
 ├── storage.py                Run-scoped JSON/JSONL/Markdown persistence and correlated events.
 └── engine.py                 Mission lifecycle, dependency delivery, bounded revision, synthesis.

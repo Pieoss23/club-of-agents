@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Literal
+import hashlib
+import json
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -83,6 +85,7 @@ class EvaluationRecord(StrictModel):
     model_assessment: ModelAssessment
     policy_accepted: bool
     policy_reasons: list[str] = Field(default_factory=list)
+    result_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     kernel_evidence: list[KernelEvidence]
     test_evidence: list[str] = Field(default_factory=list)
 
@@ -91,6 +94,7 @@ RunStatus = Literal["planning", "running", "synthesizing", "completed", "failed"
 
 
 class RunManifest(StrictModel):
+    schema_version: Literal[1] = 1
     run_id: str
     mission: str
     provider: str
@@ -108,3 +112,19 @@ class SwarmRunResult(StrictModel):
     plan: CEOPlan
     results: list[TaskResult]
     evaluations: list[EvaluationRecord]
+
+
+class RunSummary(StrictModel):
+    run_id: str
+    status: str
+    model: str
+    mission: str
+    updated_at: str
+    error: str | None = None
+
+
+def task_result_sha256(result: TaskResult) -> str:
+    canonical = json.dumps(
+        result.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

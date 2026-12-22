@@ -73,7 +73,7 @@ These commands use simulated inference and do not require Ollama.
   synthesis are separate inference calls.
 - The same model performs creation and review; independence is procedural, not model-level.
 - A malformed response receives one repair attempt by default.
-- Runs cannot yet resume after interruption.
+- Resume is limited to runs with a validated plan and an unambiguous prefix of digest-bound accepted tasks.
 - Prompt and result files may contain sensitive mission data.
 - The command performs no shell execution, repository editing, external browsing, or MCP tool calls.
 
@@ -118,3 +118,17 @@ orchestration and policy passed; factual applicability was not independently ver
 - `Swarm failed: ... cycle`: the CEO plan was rejected by the kernel; inspect `manifest.json` and inference logs.
 - repeated assessment rejection: inspect task evaluation findings and use a stronger installed model or a
   narrower mission.
+
+## Inspecting and resuming a run
+
+```powershell
+.venv\Scripts\club.exe swarm list --path .
+.venv\Scripts\club.exe swarm show RUN-... --path .
+.venv\Scripts\club.exe swarm events RUN-... --type run.failed --path .
+.venv\Scripts\club.exe swarm resume RUN-... --path .
+```
+
+Resume is appropriate when a provider/process failure occurred before the current task result was
+persisted. It reuses fully accepted tasks and writes into the same run directory. It intentionally refuses
+completed runs, missing plans, incompatible model/policy, corrupt journals, rejected tasks, and ambiguous
+partial result/evaluation pairs. Do not start two resume processes for the same run.
