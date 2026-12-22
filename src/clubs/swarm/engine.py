@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import TypeVar
 from contextlib import suppress
@@ -12,6 +13,7 @@ from clubs.adapters.prompts import parse_json_response
 from clubs.swarm.dag import PlanValidationError
 from clubs.swarm.evaluation import EvaluationEngine
 from clubs.swarm.inference import InferenceRouter
+from clubs.swarm.locking import RunLock, RunLockedError
 from clubs.swarm.manager import SwarmManager
 from clubs.swarm.models import (
     CEOPlan, EvaluationRecord, ModelAssessment, RunManifest,
@@ -53,15 +55,30 @@ class SwarmEngine:
                 f"{backend_timeout} > {self.policy.inference_timeout_seconds}"
             )
 
+    def _check_budget(self, store: RunStore) -> None:
+        limit = self.policy.max_inferences
+        if limit is not None and store.inference_count >= limit:
+            raise SwarmError(f"inference budget exhausted: {store.inference_count} of {limit} used")
+        seconds = self.policy.max_run_seconds
+        started = getattr(self, "_started_at", None)
+        if seconds is not None and started is not None and time.monotonic() - started >= seconds:
+            raise SwarmError(f"run time budget exhausted: {seconds} second(s)")
+
     def _infer(self, store: RunStore, purpose: str, prompt: str) -> str:
+        self._check_budget(store)
+        began = time.monotonic()
         response = self.router.complete(prompt, timeout_seconds=self.policy.inference_timeout_seconds)
+        duration = time.monotonic() - began
         if len(response) > self.policy.max_inference_response_chars:
             raise SwarmError(
                 f"inference response has {len(response)} characters; "
                 f"limit is {self.policy.max_inference_response_chars}"
             )
-        store.record_inference(purpose, prompt, response)
-        store.emit("inference.completed", purpose=purpose, model=self.router.model)
+        store.record_inference(purpose, prompt, response, duration)
+        store.emit(
+            "inference.completed", purpose=purpose, model=self.router.model,
+            duration_seconds=round(duration, 3),
+        )
         return response
 
     def _structured(self, store: RunStore, purpose: str, prompt: str, model_type: type[ModelT]) -> ModelT:
@@ -88,6 +105,8 @@ class SwarmEngine:
             )
 
         store = self.store_factory(self.root)
+        lock = RunLock(store.path).acquire()
+        self._started_at = time.monotonic()
         manifest = RunManifest(
             run_id=store.run_id, mission=mission,
             provider=self.router.provider_name, model=self.router.model,
@@ -111,8 +130,25 @@ class SwarmEngine:
         except Exception as error:
             self._record_failure(store, manifest, error)
             self._raise_swarm_error(error)
+        finally:
+            lock.release()
 
     def resume(self, run_id: str) -> SwarmRunResult:
+        try:
+            run_path = RunRepository(self.root).open(run_id).path
+        except RunArtifactError as error:
+            raise SwarmError(str(error)) from error
+        try:
+            lock = RunLock(run_path).acquire()
+        except RunLockedError as error:
+            raise SwarmError(f"cannot resume {run_id}: {error}") from error
+        try:
+            self._started_at = time.monotonic()
+            return self._resume_locked(run_id)
+        finally:
+            lock.release()
+
+    def _resume_locked(self, run_id: str) -> SwarmRunResult:
         repository = RunRepository(self.root)
         try:
             manifest = repository.load_manifest(run_id)

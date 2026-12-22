@@ -191,9 +191,20 @@ class RunStore:
                 },
             )
 
-    def record_inference(self, purpose: str, prompt: str, response: str) -> None:
+    @property
+    def inference_count(self) -> int:
+        return self._inference_sequence
+
+    def record_inference(
+        self, purpose: str, prompt: str, response: str, duration_seconds: float | None = None,
+    ) -> None:
         self._inference_sequence += 1
-        self.write_json(
-            f"inference/{self._inference_sequence:03d}-{purpose}.json",
-            {"purpose": purpose, "prompt": prompt, "response": response, "recorded_at": now_iso()},
-        )
+        record: dict[str, object] = {
+            "purpose": purpose, "prompt": prompt, "response": response, "recorded_at": now_iso(),
+        }
+        if duration_seconds is not None:
+            record.update(
+                duration_seconds=round(duration_seconds, 3),
+                prompt_chars=len(prompt), response_chars=len(response),
+            )
+        self.write_json(f"inference/{self._inference_sequence:03d}-{purpose}.json", record)

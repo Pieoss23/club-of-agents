@@ -131,4 +131,5 @@ orchestration and policy passed; factual applicability was not independently ver
 Resume is appropriate when a provider/process failure occurred before the current task result was
 persisted. It reuses fully accepted tasks and writes into the same run directory. It intentionally refuses
 completed runs, missing plans, incompatible model/policy, corrupt journals, rejected tasks, and ambiguous
-partial result/evaluation pairs. Do not start two resume processes for the same run.
+partial result/evaluation pairs. A second concurrent resume is refused while the first holds `.lock`; a lock orphaned by a crashed local process
+is recovered automatically.

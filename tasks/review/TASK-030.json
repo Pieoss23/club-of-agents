@@ -1,0 +1,106 @@
+{
+  "id": "TASK-030",
+  "title": "Add run lock, latency accounting, and run budgets",
+  "objective": "Prevent concurrent writers on a run, record inference latency, and offer opt-in time/inference budgets.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-030-run-lock-budgets",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Exclusive per-run lock with same-host stale recovery",
+    "Per-inference latency accounting",
+    "Opt-in max_run_seconds and max_inferences budgets",
+    "Docs and tests"
+  ],
+  "allowed_paths": [
+    "ROADMAP_V2.md",
+    "docs/**",
+    "logs/**",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-030.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "Concurrent run/resume on one run is refused; stale locks from dead local processes are recovered; locks are released on success and failure.",
+      "verified": true,
+      "evidence": "test_swarm_locking.py lock tests"
+    },
+    {
+      "id": "AC-2",
+      "description": "Inference duration and sizes are persisted without breaking older artifacts.",
+      "verified": true,
+      "evidence": "test_inference_latency_is_recorded; full suite"
+    },
+    {
+      "id": "AC-3",
+      "description": "Opt-in inference and wall-clock budgets stop a run with clear errors and default to off.",
+      "verified": true,
+      "evidence": "budget tests; existing suite unchanged"
+    },
+    {
+      "id": "AC-4",
+      "description": "Full suites pass and behavior is documented.",
+      "verified": true,
+      "evidence": "225 + 22 tests; FEATURE-030 doc"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-029"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-22T22:00:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-030.md",
+    "handoff": "docs/06-handoffs/TASK-030.md"
+  },
+  "notes": [
+    "Stacked on TASK-029 commit 7d14a92.",
+    "Independent review pending."
+  ]
+}

@@ -1,0 +1,33 @@
+# FEATURE-030 — run lock, latency accounting, and budgets
+
+## Run lock
+
+`run` and `resume` hold `<run>/.lock` (created with `O_EXCL`, containing pid, host, time) for their whole
+duration and remove it in a `finally` block. `resume` takes the lock before reading any run state.
+
+- Live holder, other host, or unreadable lock: refused (`cannot resume RUN-...: run is locked ...`);
+  run bytes are untouched.
+- Lock owned by a dead pid on the same host: replaced. Windows liveness uses `OpenProcess`/`GetExitCodeProcess`
+  (never `os.kill`, which would terminate the process there).
+- Inspection commands do not lock and stay byte-read-only.
+- Limits: advisory, cooperating processes only; pid reuse can make a stale lock look live (safe direction);
+  network filesystems are unsupported.
+
+## Latency accounting
+
+Each inference artifact gains `duration_seconds`, `prompt_chars`, `response_chars`; the `inference.completed`
+event gains `duration_seconds`. Older artifacts without these fields remain valid.
+
+## Budgets (opt-in, default off)
+
+- `max_run_seconds`: wall-clock limit per process invocation (a resume gets a fresh allowance).
+- `max_inferences`: total inferences in the run, counted across resumes.
+
+Both are checked before an inference starts and fail the run with a clear error; they are part of the
+persisted policy, so resuming with a changed budget is rejected as a policy mismatch (raise it by starting a
+new run). In-flight inference is not interrupted.
+
+## Rollback
+
+Remove `locking.py`, the lock calls in `engine.py`, and the two optional policy fields. Existing run
+directories are unaffected (the new fields are optional on read).

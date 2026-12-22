@@ -197,7 +197,11 @@ Manager concurrency exceeds policy.
 - Full prompts and outputs are persisted without redaction.
 - Ollama structured output is prompted and validated rather than requested through a provider-native JSON schema.
 - Logical agents do not execute tools or change external state.
-- There is no multi-process writer lock for a run; operators must not resume the same run concurrently.
+- A `.lock` file (exclusive create; pid/host/time) serializes `run` and `resume` per run. A lock left by a dead
+  process on the same host is recovered; locks from other hosts or unreadable locks are never stolen and
+  need manual removal. It is advisory for cooperating CoA processes, not a defense against a hostile local actor.
+- Optional `max_run_seconds` (per process invocation) and `max_inferences` (per run, across resumes) budgets are
+  checked before each inference; an in-flight inference is not interrupted. No token accounting yet.
 - `final.json` labels the CEO synthesis `independently_verified: false`; task acceptance does not prove
   that the synthesis introduced no new claims.
 

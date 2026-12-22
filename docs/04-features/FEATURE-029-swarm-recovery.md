@@ -60,8 +60,8 @@ model; signed journals remain roadmap work.
 ## Security and concurrency
 
 Inspection never invokes inference. Resume preserves the original no-tool execution boundary. Run paths
-remain contained below `.clubs/swarm/runs/<run-id>`; symlink or junction run roots are rejected. There is
-currently no cross-process lease; two resume processes must not operate on the same run simultaneously.
+remain contained below `.clubs/swarm/runs/<run-id>`; symlink or junction run roots are rejected. Since TASK-030 a `.lock` file
+refuses concurrent run/resume writers (see `docs/04-features/FEATURE-030-run-lock-budgets.md`).
 
 ## Tests
 
