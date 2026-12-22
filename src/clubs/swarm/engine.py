@@ -9,7 +9,6 @@ from contextlib import suppress
 
 from pydantic import BaseModel, ValidationError
 
-from clubs.adapters.prompts import parse_json_response
 from clubs.swarm.dag import PlanValidationError
 from clubs.swarm.evaluation import EvaluationEngine
 from clubs.swarm.inference import InferenceRouter
@@ -23,6 +22,7 @@ from clubs.swarm.policy import PolicyEngine
 from clubs.swarm.prompts import evaluation_prompt, planning_prompt, repair_prompt, synthesis_prompt, task_prompt
 from clubs.swarm.repository import RunArtifactError, RunRepository
 from clubs.swarm.storage import RunStore
+from clubs.swarm.structured import StructuredOutputError, parse_structured
 from clubs.swarm.scheduler import TaskScheduler
 
 
@@ -87,8 +87,11 @@ class SwarmEngine:
         for attempt in range(self.policy.max_plan_retries + 1):
             response = self._infer(store, f"{purpose}-attempt-{attempt + 1}", current_prompt)
             try:
-                return model_type.model_validate(parse_json_response(response))
-            except (ValueError, ValidationError) as error:
+                value, method = parse_structured(response, model_type)
+                if method != "direct":
+                    store.emit("inference.normalized", purpose=purpose, attempt=attempt + 1, method=method)
+                return value
+            except StructuredOutputError as error:
                 last_error = str(error)
                 store.emit("inference.invalid", purpose=purpose, attempt=attempt + 1, reason=last_error[:1000])
                 if attempt < self.policy.max_plan_retries:

@@ -115,14 +115,21 @@ model assessment as test evidence. Return a clear standalone answer, not JSON.
 
 
 def repair_prompt(original_prompt: str, invalid_response: str, error: str) -> str:
+    from clubs.swarm.structured import MAX_ERROR_CHARS, MAX_REPAIR_RESPONSE_CHARS, strip_reasoning
+
+    visible = strip_reasoning(invalid_response)
+    if len(visible) > MAX_REPAIR_RESPONSE_CHARS:
+        visible = visible[:MAX_REPAIR_RESPONSE_CHARS] + "\n...(truncated)"
     return f"""The previous response failed strict JSON schema validation.
-Validation error: {error}
+Fix exactly these problems:
+{error[:MAX_ERROR_CHARS]}
 
 Original request:
 {original_prompt}
 
-Invalid response:
-{invalid_response}
+Invalid response (possibly truncated):
+{visible}
 
-Return only a corrected JSON object. Do not add Markdown fences or commentary.
+Return only one corrected JSON object with exactly the requested keys. No Markdown fences,
+no commentary, no reasoning text.
 """

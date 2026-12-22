@@ -36,7 +36,8 @@ documented demo; v1 CLI regressions remain green.
   accounting, and optional run-time / inference-count budgets.
 - Cancellation and token accounting.
 - Journal/manifest integrity hashes or signatures and migration tooling beyond schema version 1.
-- Stronger structured-output repair and provider health diagnostics.
+- Implemented in TASK-031: deterministic structured-output extraction and a bounded, field-specific repair prompt.
+- Provider health diagnostics.
 - Configurable ready-queue scheduling while preserving the default concurrency of one.
 - Future recovery work: resume partially evaluated tasks, broader artifact signatures, and crash-safe cancellation.
 
