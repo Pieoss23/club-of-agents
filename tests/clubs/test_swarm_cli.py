@@ -20,6 +20,17 @@ from test_swarm_engine import ACCEPTED, PLAN
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _provider_is_healthy(monkeypatch) -> None:
+    """CLI tests must never touch the network; preflight is covered in test_swarm_health.py."""
+    from clubs.swarm.health import HealthCheck, HealthReport
+
+    monkeypatch.setattr(
+        "clubs.cli.check_provider",
+        lambda base_url, model, **kwargs: HealthReport(base_url, model, [HealthCheck("endpoint", True, "fake")]),
+    )
+
+
 @dataclass
 class FakeOllamaBackend:
     model: str

@@ -1,0 +1,108 @@
+{
+  "id": "TASK-032",
+  "title": "Provider diagnostics and run preflight",
+  "objective": "Fail fast and explain clearly when the Ollama endpoint or model is unavailable, without sending prompts or touching run state.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-032-provider-health",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Read-only provider health check",
+    "swarm doctor command",
+    "Preflight for run and resume",
+    "Tests and docs"
+  ],
+  "allowed_paths": [
+    "ROADMAP_V2.md",
+    "docs/**",
+    "logs/**",
+    "src/clubs/cli.py",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-032.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "The check is a single bounded read-only GET and rejects non-http(s) URLs before any fetch.",
+      "verified": true,
+      "evidence": "test_healthy_provider_reports_ok_and_is_a_single_read_only_get; test_non_http_schemes_are_rejected_before_any_fetch"
+    },
+    {
+      "id": "AC-2",
+      "description": "Unreachable, timeout, HTTP error, malformed, oversized, and missing-model cases fail closed with actionable hints.",
+      "verified": true,
+      "evidence": "health tests"
+    },
+    {
+      "id": "AC-3",
+      "description": "run/resume stop before creating or modifying a run when preflight fails; --skip-preflight bypasses.",
+      "verified": true,
+      "evidence": "test_run_and_resume_fail_fast_without_creating_a_run; test_skip_preflight_bypasses_check_and_resume_is_checked"
+    },
+    {
+      "id": "AC-4",
+      "description": "Full suites pass without network access.",
+      "verified": true,
+      "evidence": "244 + 22 tests; autouse fixture in test_swarm_cli.py"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-031"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-22T23:45:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-032.md",
+    "handoff": "docs/06-handoffs/TASK-032.md"
+  },
+  "notes": [
+    "Stacked on TASK-031 commit 1cce8cb.",
+    "Not verified against a live Ollama.",
+    "Independent review pending."
+  ]
+}

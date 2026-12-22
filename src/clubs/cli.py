@@ -27,6 +27,7 @@ from clubs.missions import MissionError, create_mission
 from clubs.models import AgentConfig, DEFAULT_ROLE_IDS, MISSION_PRIORITIES
 from clubs.status import StatusError, collect_status
 from clubs.swarm import SwarmEngine, SwarmError, SwarmPolicy
+from clubs.swarm.health import HealthReport, check_provider
 from clubs.swarm.inference import InferenceRouter, OllamaBackend, ResourceManager
 from clubs.swarm.repository import RunArtifactError, RunRepository
 from clubs.validator import validate_club
@@ -513,12 +514,13 @@ def task_cleanup(
 
 def _run_swarm(
     mission: str, path: Path, model: str, base_url: str,
-    timeout: int, max_agents: int, max_tasks: int,
+    timeout: int, max_agents: int, max_tasks: int, skip_preflight: bool = False,
 ) -> None:
     root = path.expanduser().resolve()
     if not (root / ".clubs/club.yaml").is_file():
         console.print("[red]No club configuration found. Run 'club init' first.[/red]")
         raise typer.Exit(code=1)
+    _preflight(base_url, model, skip_preflight)
 
     policy = SwarmPolicy(
         max_agents=max_agents,
@@ -555,6 +557,43 @@ def _swarm_root(path: Path) -> Path:
     return root
 
 
+def _print_health(report: HealthReport) -> None:
+    for check in report.checks:
+        mark = "[green]ok[/green]  " if check.ok else "[red]FAIL[/red]"
+        console.print(f"  {mark} {check.name}: {check.detail}")
+
+
+def _preflight(base_url: str, model: str, skip: bool) -> None:
+    if skip:
+        return
+    report = check_provider(base_url, model)
+    if not report.ok:
+        console.print("[red]Provider preflight failed[/red] (use --skip-preflight to bypass):")
+        _print_health(report)
+        raise typer.Exit(code=1)
+
+
+SKIP_PREFLIGHT_OPTION = typer.Option(False, "--skip-preflight", help="Do not check the provider before starting.")
+
+
+@swarm_app.command("doctor")
+def swarm_doctor(
+    model: str = typer.Option("qwen3:8b", "--model", help="Ollama model that must be installed."),
+    base_url: str = typer.Option("http://localhost:11434/v1", "--base-url", help="Ollama OpenAI-compatible base URL."),
+    timeout: float = typer.Option(5.0, "--timeout", min=0.5, max=60, help="Seconds to wait for the endpoint."),
+) -> None:
+    """Check that the Ollama endpoint is reachable and the model is installed (read-only, no inference)."""
+    report = check_provider(base_url, model, timeout=timeout)
+    console.print(f"[bold]Provider check[/bold] {report.base_url}  model [cyan]{model}[/cyan]")
+    _print_health(report)
+    if report.ok:
+        console.print("[green]Ready.[/green]")
+    else:
+        if report.available_models:
+            console.print("Installed models: " + ", ".join(report.available_models))
+        raise typer.Exit(code=1)
+
+
 def _print_swarm_result(result) -> None:
     console.print(f"\n[bold green]Mission completed — {result.run_id}[/bold green]\n")
     console.print(result.final_answer)
@@ -571,9 +610,10 @@ def swarm_run(
     timeout: int = typer.Option(600, "--timeout", min=1, max=3600, help="Seconds allowed per inference call."),
     max_agents: int = typer.Option(5, "--max-agents", min=2, max=5, help="Maximum temporary specialists."),
     max_tasks: int = typer.Option(12, "--max-tasks", min=1, max=100, help="Maximum tasks in the CEO plan."),
+    skip_preflight: bool = SKIP_PREFLIGHT_OPTION,
 ) -> None:
     """Run a text-only mission through the CoA 2.0 bounded swarm kernel."""
-    _run_swarm(mission, path, model, base_url, timeout, max_agents, max_tasks)
+    _run_swarm(mission, path, model, base_url, timeout, max_agents, max_tasks, skip_preflight)
 
 
 @swarm_app.command("list")
@@ -639,6 +679,7 @@ def swarm_resume(
     run_id: str,
     path: Path = PATH_OPTION,
     base_url: str = typer.Option("http://localhost:11434/v1", "--base-url", help="Ollama OpenAI-compatible base URL."),
+    skip_preflight: bool = SKIP_PREFLIGHT_OPTION,
 ) -> None:
     """Resume a recoverable failed or interrupted Ollama run."""
     root = _swarm_root(path)
@@ -652,6 +693,7 @@ def swarm_resume(
     if manifest.provider != "ollama":
         console.print(f"[red]Cannot resume run:[/red] provider '{manifest.provider}' is not supported by this CLI command.")
         raise typer.Exit(code=1)
+    _preflight(base_url, manifest.model, skip_preflight)
     backend = OllamaBackend(
         model=manifest.model, base_url=base_url.rstrip("/"),
         timeout=policy.inference_timeout_seconds,

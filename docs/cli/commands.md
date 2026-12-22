@@ -15,6 +15,14 @@ under `.clubs/swarm/runs/<run-id>/`; the CLI prints the exact path on completion
 
 See `docs/03-delivery/SWARM_V2_DEMO.md` for a reproducible example and limitations.
 
+## `club swarm doctor [--model M] [--base-url URL] [--timeout S]`
+
+Read-only provider check: one `GET <base-url>/models`; verifies the endpoint is reachable, answers with an
+OpenAI-compatible model list, and has the model installed (untagged names match `:latest`). Sends no prompt
+and loads no model. Exit code 1 on any failure, with a hint (`ollama serve`, `ollama pull MODEL`). Only
+`http(s)` URLs are accepted. `swarm run` and `swarm resume` run the same check first and stop before
+creating or modifying a run; pass `--skip-preflight` to bypass it.
+
 ## `club swarm list [--path PATH]`
 
 Lists persisted runs with full run ID, status, model, update time, and mission. Does not invoke inference
