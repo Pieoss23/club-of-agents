@@ -23,6 +23,13 @@ and loads no model. Exit code 1 on any failure, with a hint (`ollama serve`, `ol
 `http(s)` URLs are accepted. `swarm run` and `swarm resume` run the same check first and stop before
 creating or modifying a run; pass `--skip-preflight` to bypass it.
 
+## Cancelling a run
+
+Ctrl+C during `swarm run` or `swarm resume` marks the run `cancelled` (not `failed`), emits `run.cancelled`,
+releases the run lock, prints `Resume with: club swarm resume RUN-...`, and exits with code 130. A cancelled
+run is resumed exactly like a failed one. Cancelling during planning leaves no plan, so it cannot be resumed.
+Library callers can use `SwarmEngine.cancel()` (sticky for that engine instance).
+
 ## `club swarm list [--path PATH]`
 
 Lists persisted runs with full run ID, status, model, update time, and mission. Does not invoke inference

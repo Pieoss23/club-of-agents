@@ -49,7 +49,7 @@ class FakeBackend:
         if not self.responses:
             raise AssertionError("unexpected inference call")
         response = self.responses.pop(0)
-        if isinstance(response, Exception):
+        if isinstance(response, BaseException):
             raise response
         return response
 

@@ -44,7 +44,7 @@ class FakeOllamaBackend:
 
     def complete(self, prompt: str, *, timeout_seconds: int) -> str:
         response = self.responses.pop(0)
-        if isinstance(response, Exception):
+        if isinstance(response, BaseException):
             raise response
         return str(response)
 

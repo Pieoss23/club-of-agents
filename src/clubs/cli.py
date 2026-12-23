@@ -26,7 +26,7 @@ from clubs.listener import listen as agent_listen
 from clubs.missions import MissionError, create_mission
 from clubs.models import AgentConfig, DEFAULT_ROLE_IDS, MISSION_PRIORITIES
 from clubs.status import StatusError, collect_status
-from clubs.swarm import SwarmEngine, SwarmError, SwarmPolicy
+from clubs.swarm import SwarmCancelled, SwarmEngine, SwarmError, SwarmPolicy
 from clubs.swarm.health import HealthReport, check_provider
 from clubs.swarm.inference import InferenceRouter, OllamaBackend, ResourceManager
 from clubs.swarm.repository import RunArtifactError, RunRepository
@@ -539,6 +539,8 @@ def _run_swarm(
     )
     try:
         result = SwarmEngine(root, router, policy=policy).run(mission)
+    except SwarmCancelled as error:
+        _report_cancelled(error)
     except SwarmError as error:
         console.print(f"[red]Swarm failed:[/red] {error}")
         raise typer.Exit(code=1) from error
@@ -555,6 +557,13 @@ def _swarm_root(path: Path) -> Path:
         console.print("[red]No club configuration found. Run 'club init' first.[/red]")
         raise typer.Exit(code=1)
     return root
+
+
+def _report_cancelled(error: SwarmCancelled) -> None:
+    console.print(f"\n[yellow]Run cancelled:[/yellow] {error}")
+    if error.run_id:
+        console.print(f"Resume with: [cyan]club swarm resume {error.run_id}[/cyan]")
+    raise typer.Exit(code=130) from error
 
 
 def _print_health(report: HealthReport) -> None:
@@ -704,6 +713,8 @@ def swarm_resume(
     )
     try:
         result = SwarmEngine(root, router, policy=policy).resume(run_id)
+    except SwarmCancelled as error:
+        _report_cancelled(error)
     except SwarmError as error:
         console.print(f"[red]Resume failed:[/red] {error}")
         raise typer.Exit(code=1) from error

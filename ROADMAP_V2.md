@@ -34,7 +34,8 @@ documented demo; v1 CLI regressions remain green.
 - Implemented in TASK-029: manifest/event schema version 1 with backward reading of v2.0 artifacts.
 - Implemented in TASK-030: per-run writer lock with same-host stale-lock recovery, per-inference latency
   accounting, and optional run-time / inference-count budgets.
-- Cancellation and token accounting.
+- Implemented in TASK-033: cooperative and operator (Ctrl+C) cancellation with a resumable `cancelled` status.
+- Token accounting and crash-safe cancellation.
 - Journal/manifest integrity hashes or signatures and migration tooling beyond schema version 1.
 - Implemented in TASK-031: deterministic structured-output extraction and a bounded, field-specific repair prompt.
 - Implemented in TASK-032: read-only provider diagnostics (`swarm doctor`) and run/resume preflight.

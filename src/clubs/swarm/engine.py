@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 from typing import TypeVar
@@ -30,6 +31,14 @@ class SwarmError(RuntimeError):
     """The swarm cannot safely continue under its current policy."""
 
 
+class SwarmCancelled(SwarmError):
+    """The run was cancelled cooperatively or by the operator; it remains resumable."""
+
+    def __init__(self, message: str, run_id: str | None = None) -> None:
+        super().__init__(message)
+        self.run_id = run_id
+
+
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
@@ -43,6 +52,7 @@ class SwarmEngine:
         self.policy = policy or SwarmPolicy()
         self.policy_engine = PolicyEngine(self.policy)
         self.store_factory = store_factory
+        self._cancel_event = threading.Event()
         if router.resources.max_concurrent_inferences > self.policy.max_concurrent_inferences:
             raise SwarmError(
                 "inference router concurrency exceeds kernel policy: "
@@ -55,6 +65,14 @@ class SwarmEngine:
                 f"{backend_timeout} > {self.policy.inference_timeout_seconds}"
             )
 
+    def cancel(self) -> None:
+        """Request cancellation. Takes effect at the next inference or task boundary; sticky per engine."""
+        self._cancel_event.set()
+
+    def _check_cancelled(self, store: RunStore) -> None:
+        if self._cancel_event.is_set():
+            raise SwarmCancelled("run cancelled by request", store.run_id)
+
     def _check_budget(self, store: RunStore) -> None:
         limit = self.policy.max_inferences
         if limit is not None and store.inference_count >= limit:
@@ -65,6 +83,7 @@ class SwarmEngine:
             raise SwarmError(f"run time budget exhausted: {seconds} second(s)")
 
     def _infer(self, store: RunStore, purpose: str, prompt: str) -> str:
+        self._check_cancelled(store)
         self._check_budget(store)
         began = time.monotonic()
         response = self.router.complete(prompt, timeout_seconds=self.policy.inference_timeout_seconds)
@@ -130,6 +149,9 @@ class SwarmEngine:
             store.write_json("plan.json", plan)
             store.emit("plan.validated", agents=len(plan.agents), tasks=len(plan.tasks))
             return self._execute(store, manifest, plan, create_agents=True)
+        except (SwarmCancelled, KeyboardInterrupt) as error:
+            self._record_cancellation(store, manifest, error)
+            raise self._as_cancelled(store, error) from None
         except Exception as error:
             self._record_failure(store, manifest, error)
             self._raise_swarm_error(error)
@@ -180,6 +202,9 @@ class SwarmEngine:
                 store, manifest, plan, create_agents=False,
                 results_by_task=results, evaluations=evaluations,
             )
+        except (SwarmCancelled, KeyboardInterrupt) as error:
+            self._record_cancellation(store, manifest, error)
+            raise self._as_cancelled(store, error) from None
         except Exception as error:
             self._record_failure(store, manifest, error)
             self._raise_swarm_error(error)
@@ -199,6 +224,7 @@ class SwarmEngine:
         evaluations = list(evaluations or [])
 
         for task in scheduler.ordered_tasks():
+            self._check_cancelled(store)
             if task.id in results_by_task:
                 store.emit("task.reused", task_id=task.id, agent_id=task.assigned_agent)
                 continue
@@ -279,6 +305,20 @@ class SwarmEngine:
             run_directory=str(store.path), plan=plan,
             results=ordered_results, evaluations=evaluations,
         )
+
+    @staticmethod
+    def _as_cancelled(store: RunStore, error: BaseException) -> SwarmCancelled:
+        if isinstance(error, SwarmCancelled):
+            return error
+        return SwarmCancelled("run interrupted by the operator", store.run_id)
+
+    @staticmethod
+    def _record_cancellation(store: RunStore, manifest: RunManifest, error: BaseException) -> None:
+        reason = "interrupt" if isinstance(error, KeyboardInterrupt) else "request"
+        with suppress(Exception):
+            store.update_manifest(manifest, status="cancelled", failure=None)
+        with suppress(Exception):
+            store.emit("run.cancelled", reason=reason)
 
     @staticmethod
     def _record_failure(store: RunStore, manifest: RunManifest, error: Exception) -> None:

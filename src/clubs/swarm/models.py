@@ -92,7 +92,7 @@ class EvaluationRecord(StrictModel):
     test_evidence: list[str] = Field(default_factory=list)
 
 
-RunStatus = Literal["planning", "running", "synthesizing", "completed", "failed"]
+RunStatus = Literal["planning", "running", "synthesizing", "completed", "failed", "cancelled"]
 
 
 class RunManifest(StrictModel):

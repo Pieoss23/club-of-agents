@@ -1,0 +1,109 @@
+{
+  "id": "TASK-033",
+  "title": "Cooperative and operator cancellation with resumable cancelled status",
+  "objective": "Make Ctrl+C and programmatic cancellation leave a clean, resumable, correctly labelled run.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-033-cancellation",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "cancelled status and event",
+    "SwarmEngine.cancel",
+    "KeyboardInterrupt handling",
+    "CLI exit code and resume hint",
+    "Tests and docs"
+  ],
+  "allowed_paths": [
+    "ROADMAP_V2.md",
+    "docs/**",
+    "logs/**",
+    "src/clubs/cli.py",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-033.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "Interrupt or cancel() yields status cancelled (not failed), run.cancelled event, released lock.",
+      "verified": true,
+      "evidence": "test_keyboard_interrupt_cancels_marks_manifest_and_releases_lock; test_failure_is_still_failed_not_cancelled"
+    },
+    {
+      "id": "AC-2",
+      "description": "A cancelled run resumes reusing accepted tasks with contiguous sequences.",
+      "verified": true,
+      "evidence": "test_cancelled_run_resumes_without_replaying_accepted_task; test_cancel_during_resume_keeps_run_resumable"
+    },
+    {
+      "id": "AC-3",
+      "description": "Cooperative cancel starts no new inference after the request.",
+      "verified": true,
+      "evidence": "test_cooperative_cancel_stops_before_next_inference (mutation-checked)"
+    },
+    {
+      "id": "AC-4",
+      "description": "CLI exits 130 and prints the resume command; suites pass.",
+      "verified": true,
+      "evidence": "test_cli_cancel_prints_resume_hint_and_exits_130; 250 + 22 tests"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-032"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-23T09:00:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-033.md",
+    "handoff": "docs/06-handoffs/TASK-033.md"
+  },
+  "notes": [
+    "Stacked on TASK-032 commit 923ce7f.",
+    "Real Ctrl+C on Windows with live Ollama not tested.",
+    "Independent review pending."
+  ]
+}
