@@ -7,7 +7,16 @@ import json
 from clubs.swarm.models import CEOPlan, EvaluationRecord, LogicalAgent, SwarmTask, TaskResult
 
 
-def planning_prompt(mission: str, *, min_agents: int, max_agents: int, max_tasks: int) -> str:
+def planning_prompt(
+    mission: str, *, min_agents: int, max_agents: int, max_tasks: int,
+    recommended_agents: int | None = None, recommended_tasks: int | None = None,
+) -> str:
+    sizing = ""
+    if recommended_agents is not None and recommended_tasks is not None:
+        sizing = (
+            f"- Size the plan to the mission: use the fewest agents and tasks that fully answer it. For this mission "
+            f"aim for at most {recommended_agents} agents and {recommended_tasks} tasks (the hard limits above still apply).\n"
+        )
     return f"""You are the CEO Agent of a text-only analysis swarm.
 Create a strategy, temporary specialist roster, and dependency-aware task plan for this mission:
 
@@ -19,6 +28,11 @@ Hard constraints enforced by the Python kernel:
 - Task ids must be T1, T2, ...; agent ids must be lowercase-hyphen identifiers.
 - Dependencies must reference task ids and form an acyclic graph.
 - Tasks can only produce text. No tools, shell commands, codebase edits, network actions, or side effects.
+{sizing}- Do NOT create tasks that only summarize, prioritize, rank, report on, or review other tasks: you write the final
+  answer yourself after the tasks finish. Merge tasks that cover the same topic; each task needs a distinct,
+  substantial deliverable. Add a dependency only when a task truly needs another task's output.
+- Write agent roles, task titles, objectives and expected outputs in the same language as the mission
+  (ids stay ASCII).
 
 Return only one JSON object with exactly this shape:
 {{
@@ -37,6 +51,25 @@ Return only one JSON object with exactly this shape:
     }}
   ]
 }}
+"""
+
+
+def resize_prompt(
+    original_prompt: str, plan: CEOPlan, recommended_agents: int, recommended_tasks: int,
+) -> str:
+    return f"""Your plan is larger than this mission needs: it has {len(plan.agents)} agents and {len(plan.tasks)} tasks,
+while the recommended size is at most {recommended_agents} agents and {recommended_tasks} tasks.
+
+Rewrite it smaller: merge tasks that cover the same topic, delete tasks that only summarize, rank, or review other
+tasks (you synthesize the final answer yourself), keep dependencies valid, and give every agent at least one task.
+
+Original request:
+{original_prompt}
+
+Your current plan:
+{plan.model_dump_json(indent=2)}
+
+Return only the JSON object of the smaller plan, in the same shape. No Markdown fences or commentary.
 """
 
 

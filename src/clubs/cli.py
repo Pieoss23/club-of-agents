@@ -6,6 +6,8 @@ import json
 import time
 from pathlib import Path
 
+from enum import Enum
+
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -37,6 +39,11 @@ app = typer.Typer(name="club", help="Create structured, durable multi-agent deve
 agent_app = typer.Typer(name="agent", help="Inspect and manage club agents.", add_completion=False)
 mission_app = typer.Typer(name="mission", help="Create and manage missions.", add_completion=False)
 task_app = typer.Typer(name="task", help="Create and inspect tasks.", add_completion=False)
+class PlanSize(str, Enum):
+    proportional = "proportional"
+    max = "max"
+
+
 swarm_app = typer.Typer(name="swarm", help="Run bounded local-first CoA 2.0 swarms.", add_completion=False)
 app.add_typer(agent_app, name="agent")
 agent_app.command("ping")(agent_ping)
@@ -515,6 +522,7 @@ def task_cleanup(
 def _run_swarm(
     mission: str, path: Path, model: str, base_url: str,
     timeout: int, max_agents: int, max_tasks: int, skip_preflight: bool = False,
+    plan_size: str = "proportional",
 ) -> None:
     root = path.expanduser().resolve()
     if not (root / ".clubs/club.yaml").is_file():
@@ -525,6 +533,7 @@ def _run_swarm(
     policy = SwarmPolicy(
         max_agents=max_agents,
         max_tasks=max_tasks,
+        plan_sizing=plan_size,  # type: ignore[arg-type]
         inference_timeout_seconds=timeout,
         max_concurrent_inferences=1,
     )
@@ -620,9 +629,13 @@ def swarm_run(
     max_agents: int = typer.Option(5, "--max-agents", min=2, max=5, help="Maximum temporary specialists."),
     max_tasks: int = typer.Option(12, "--max-tasks", min=1, max=100, help="Maximum tasks in the CEO plan."),
     skip_preflight: bool = SKIP_PREFLIGHT_OPTION,
+    plan_size: PlanSize = typer.Option(
+        PlanSize.proportional, "--plan-size",
+        help="proportional: ask the CEO for a plan sized to the mission; max: only the hard limits apply.",
+    ),
 ) -> None:
     """Run a text-only mission through the CoA 2.0 bounded swarm kernel."""
-    _run_swarm(mission, path, model, base_url, timeout, max_agents, max_tasks, skip_preflight)
+    _run_swarm(mission, path, model, base_url, timeout, max_agents, max_tasks, skip_preflight, plan_size.value)
 
 
 @swarm_app.command("list")

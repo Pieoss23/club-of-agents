@@ -21,6 +21,21 @@ class PolicyEngine:
     def validate_plan(self, plan: CEOPlan) -> None:
         validate_plan(plan, self.policy)
 
+    def recommended_plan_size(self, mission: str) -> tuple[int, int]:
+        """Soft (agents, tasks) target proportional to the mission, clamped to the hard policy limits.
+
+        A crude but deterministic heuristic on mission length. It is only a recommendation: plans up to the hard
+        limits stay valid, and at most one shrink attempt is made when a plan exceeds it.
+        """
+        policy = self.policy
+        words = len(mission.split())
+        if policy.plan_sizing == "max" or words > 80:
+            return policy.max_agents, policy.max_tasks
+        agents, tasks = (3, 4) if words <= 25 else (4, 7)
+        agents = min(max(agents, policy.min_agents), policy.max_agents)
+        tasks = min(max(tasks, agents), policy.max_tasks)
+        return agents, tasks
+
     def evaluate_assessment(self, assessment: ModelAssessment) -> PolicyDecision:
         reasons = list(assessment.findings)
         if not assessment.accepted and not reasons:

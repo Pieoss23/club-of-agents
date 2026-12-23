@@ -20,7 +20,9 @@ from clubs.swarm.models import (
     SwarmPolicy, SwarmRunResult, TaskResult,
 )
 from clubs.swarm.policy import PolicyEngine
-from clubs.swarm.prompts import evaluation_prompt, planning_prompt, repair_prompt, synthesis_prompt, task_prompt
+from clubs.swarm.prompts import (
+    evaluation_prompt, planning_prompt, repair_prompt, resize_prompt, synthesis_prompt, task_prompt,
+)
 from clubs.swarm.repository import RunArtifactError, RunRepository
 from clubs.swarm.storage import RunStore
 from clubs.swarm.structured import StructuredOutputError, parse_structured
@@ -117,6 +119,40 @@ class SwarmEngine:
                     current_prompt = repair_prompt(prompt, response, last_error)
         raise SwarmError(f"{purpose} did not return valid structured output: {last_error}")
 
+    def _maybe_shrink(
+        self, store: RunStore, planning: str, plan: CEOPlan, recommended: tuple[int, int],
+    ) -> CEOPlan:
+        """One bounded attempt to shrink a valid plan that exceeds the recommended size.
+
+        The original plan is kept unless the replacement is valid and has strictly fewer tasks; only
+        cancellation propagates. Hard limits remain the only reason a plan is refused.
+        """
+        agents, tasks = recommended
+        if len(plan.tasks) <= tasks and len(plan.agents) <= agents:
+            return plan
+        store.emit(
+            "plan.oversized", agents=len(plan.agents), tasks=len(plan.tasks),
+            recommended_agents=agents, recommended_tasks=tasks,
+        )
+        try:
+            smaller = self._structured(
+                store, "ceo-plan-resize", resize_prompt(planning, plan, agents, tasks), CEOPlan,
+            )
+            self.policy_engine.validate_plan(smaller)
+        except SwarmCancelled:
+            raise
+        except (SwarmError, PlanValidationError) as error:
+            store.emit("plan.resize_rejected", reason=str(error)[:500])
+            return plan
+        if len(smaller.tasks) >= len(plan.tasks):
+            store.emit("plan.resize_rejected", reason="replacement plan is not smaller")
+            return plan
+        store.emit(
+            "plan.resized", tasks_before=len(plan.tasks), tasks_after=len(smaller.tasks),
+            agents_before=len(plan.agents), agents_after=len(smaller.agents),
+        )
+        return smaller
+
     def run(self, mission: str) -> SwarmRunResult:
         mission = mission.strip()
         if not mission:
@@ -138,15 +174,17 @@ class SwarmEngine:
             store.write_json("manifest.json", manifest)
             store.write_json("policy.json", self.policy)
             store.emit("run.started", mission=mission)
-            plan = self._structured(
-                store, "ceo-plan",
-                planning_prompt(
-                    mission, min_agents=self.policy.min_agents,
-                    max_agents=self.policy.max_agents, max_tasks=self.policy.max_tasks,
-                ),
-                CEOPlan,
+            recommended = self.policy_engine.recommended_plan_size(mission)
+            proportional = self.policy.plan_sizing == "proportional"
+            planning = planning_prompt(
+                mission, min_agents=self.policy.min_agents,
+                max_agents=self.policy.max_agents, max_tasks=self.policy.max_tasks,
+                recommended_agents=recommended[0] if proportional else None,
+                recommended_tasks=recommended[1] if proportional else None,
             )
+            plan = self._structured(store, "ceo-plan", planning, CEOPlan)
             self.policy_engine.validate_plan(plan)
+            plan = self._maybe_shrink(store, planning, plan, recommended)
             store.write_json("plan.json", plan)
             store.emit("plan.validated", agents=len(plan.agents), tasks=len(plan.tasks))
             return self._execute(store, manifest, plan, create_agents=True)

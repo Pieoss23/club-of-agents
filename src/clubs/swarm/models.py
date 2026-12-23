@@ -30,6 +30,7 @@ class SwarmPolicy(StrictModel):
     max_concurrent_inferences: int = Field(default=1, ge=1, le=16)
     max_mission_chars: int = Field(default=20_000, ge=100, le=1_000_000)
     max_inference_response_chars: int = Field(default=100_000, ge=1000, le=10_000_000)
+    plan_sizing: Literal["proportional", "max"] = "proportional"
     max_run_seconds: int | None = Field(default=None, ge=1, le=604_800)
     max_inferences: int | None = Field(default=None, ge=1, le=100_000)
 

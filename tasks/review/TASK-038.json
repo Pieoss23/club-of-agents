@@ -1,0 +1,109 @@
+{
+  "id": "TASK-038",
+  "title": "Proportional CEO plan sizing",
+  "objective": "Stop the CEO from over-planning small missions: guide it, recommend a size from the kernel, and allow one bounded shrink attempt.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-038-plan-sizing",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Planning prompt rules",
+    "Recommended plan size",
+    "Bounded shrink attempt with events",
+    "plan_sizing policy field and --plan-size",
+    "Tests, live check, docs"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/**",
+    "logs/**",
+    "src/clubs/cli.py",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-038.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "The kernel derives a deterministic recommended size within hard limits and the prompt forbids summary-only tasks.",
+      "verified": true,
+      "evidence": "test_recommended_size_grows_with_mission_and_respects_hard_limits; test_planning_prompt_states_target_and_forbids_summary_tasks"
+    },
+    {
+      "id": "AC-2",
+      "description": "An oversized valid plan gets at most one shrink attempt; the original is kept unless the replacement is valid and strictly smaller; cancellation propagates; the extra inference is budgeted.",
+      "verified": true,
+      "evidence": "test_swarm_plan_sizing.py shrink tests (mutation-checked)"
+    },
+    {
+      "id": "AC-3",
+      "description": "Sizing can be disabled and does not change hard-limit behavior or older persisted policies.",
+      "verified": true,
+      "evidence": "test_plan_sizing_max_disables_the_shrink_attempt; full suite"
+    },
+    {
+      "id": "AC-4",
+      "description": "On the same live mission the plan shrinks materially without losing the answer.",
+      "verified": true,
+      "evidence": "RUN-20261223T213522-406a94b0: 12 -> 3 tasks, 660 s -> 181 s (single sample; shrink path not triggered live)"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-037"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-23T22:30:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-038.md",
+    "handoff": "docs/06-handoffs/TASK-038.md"
+  },
+  "notes": [
+    "Stacked on TASK-037 commit a66d332.",
+    "Live sample also used the TASK-037 synthesis prompt.",
+    "Independent review pending."
+  ]
+}

@@ -3,7 +3,7 @@
 Every command accepts `--path PATH` (default `.`) to operate on a club rooted
 somewhere other than the current directory.
 
-## `club swarm run MISSION [--model MODEL] [--base-url URL] [--timeout SECONDS]`
+## `club swarm run MISSION [--model MODEL] [--base-url URL] [--timeout SECONDS] [--plan-size proportional|max]`
 
 Runs the CoA 2.0 bounded text swarm. A CEO inference proposes a strategy, two-to-five temporary
 specialists, and a task DAG. Python validates the complete plan, executes tasks in dependency order with
@@ -14,6 +14,11 @@ It also cannot execute shell commands, edit the repository, or invoke tools. Run
 under `.clubs/swarm/runs/<run-id>/`; the CLI prints the exact path on completion.
 
 See `docs/03-delivery/SWARM_V2_DEMO.md` for a reproducible example and limitations.
+
+`--plan-size proportional` (default) tells the CEO a recommended plan size derived from the mission length
+(about 3 agents / 4 tasks for a short mission, 4 / 7 for a medium one, no suggestion for long ones), forbids
+summary-only tasks, and allows **one** attempt to shrink a plan that exceeds the recommendation. `--plan-size max`
+applies only the hard limits (`--max-agents`, `--max-tasks`). See FEATURE-038.
 
 ## `club swarm doctor [--model M] [--base-url URL] [--timeout S]`
 
