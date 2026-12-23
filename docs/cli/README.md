@@ -11,6 +11,7 @@ Start here, then jump to the topic you need:
 | [patterns.md](patterns.md) | The 5 collaboration patterns and what roles/capabilities each generates. |
 | [workflow.md](workflow.md) | The task lifecycle, Git worktree isolation, path policy, PR drafts. |
 | [providers.md](providers.md) | dummy / shell / Claude / Codex adapters — including safety notes for unattended real providers. |
+| [../02-architecture/SWARM_ENGINE_V2.md](../02-architecture/SWARM_ENGINE_V2.md) | The CoA 2.0 swarm: plans, evidence, recovery, cancellation, locking. Commands are in [commands.md](commands.md) under `club swarm`. |
 | [architecture.md](architecture.md) | Module map, how a poll tick works, how to add a pattern or provider, testing conventions. |
 
 The first four are user-facing (installing and using `club` day to day). `workflow.md`
