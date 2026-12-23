@@ -100,17 +100,46 @@ must be consistent with the verdict: accepted results should normally score at l
 def synthesis_prompt(
     mission: str, plan: CEOPlan, results: list[TaskResult], evaluations: list[EvaluationRecord],
 ) -> str:
-    payload = {
-        "mission": mission,
-        "strategy": plan.strategy,
-        "results": [result.model_dump(mode="json") for result in results],
-        "evaluations": [evaluation.model_dump(mode="json") for evaluation in evaluations],
-    }
-    return f"""You are the CEO Agent. Produce the final answer to the mission using the accepted
-specialist results below. Reconcile overlaps, state important uncertainty, and never describe a
-model assessment as test evidence. Return a clear standalone answer, not JSON.
+    """Ask the CEO to ANSWER the mission, using specialist results as source material.
 
-{json.dumps(payload, indent=2, ensure_ascii=False)}
+    The mission leads and trails the prompt (small models follow the beginning and the end best), results are
+    plain text sections rather than JSON dumps, and reviewer output is reduced to caveats so the model has
+    nothing process-shaped (scores, policy verdicts, hashes) to summarize instead of answering.
+    """
+    titles = {task.id: task.title for task in plan.tasks}
+    sections = "\n\n".join(
+        f"### {result.task_id} - {titles.get(result.task_id, 'task')} (by {result.agent_id})\n{result.content}"
+        for result in results
+    )
+    caveats = "\n".join(
+        f"- {evaluation.task_id}: {finding}"
+        for evaluation in evaluations for finding in evaluation.model_assessment.findings
+    ) or "(none)"
+    return f"""You are the CEO Agent. Your team of specialists has finished its work. Write the FINAL ANSWER to
+the mission below.
+
+MISSION:
+{mission}
+
+How to answer:
+- Answer the mission directly and completely, in the same language as the mission, in the shape it asks for
+  (for example, if it asks for three risks, give exactly three).
+- Use the specialist material below as your source. Merge overlaps, drop anything off-topic or repetitive, and
+  prefer concrete, specific points over generic ones.
+- Do NOT describe the process: no task lists, scores, acceptance verdicts, or summaries of what each
+  specialist did. The reader only wants the answer.
+- Do not claim to have run tests, tools, or code. State important uncertainty briefly where it matters.
+- Plain text or Markdown, not JSON.
+
+Overall strategy used: {plan.strategy}
+
+SPECIALIST MATERIAL:
+{sections}
+
+REVIEWER CAVEATS (model judgments, not verified evidence; mention only those that change the answer):
+{caveats}
+
+Now write the final answer to the mission: {mission}
 """
 
 

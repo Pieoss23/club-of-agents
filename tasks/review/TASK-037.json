@@ -1,0 +1,107 @@
+{
+  "id": "TASK-037",
+  "title": "Make the CEO synthesis answer the mission",
+  "objective": "Stop the final synthesis from summarizing task assessments by restructuring its prompt around the mission.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-037-synthesis-quality",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Rewrite synthesis_prompt",
+    "Tests",
+    "Live A/B check",
+    "Docs"
+  ],
+  "allowed_paths": [
+    "README.md",
+    "docs/**",
+    "logs/**",
+    "src/clubs/swarm/prompts.py",
+    "tasks/review/TASK-037.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "The prompt leads and ends with the mission and instructs a direct answer without process narration.",
+      "verified": true,
+      "evidence": "test_prompt_asks_for_the_answer_with_mission_first_and_last"
+    },
+    {
+      "id": "AC-2",
+      "description": "Scores, verdicts, hashes, kernel evidence and JSON dumps are no longer shown to the model; reviewer findings appear only as labelled caveats.",
+      "verified": true,
+      "evidence": "test_prompt_contains_no_process_shaped_material; test_reviewer_findings_become_labelled_caveats_or_none"
+    },
+    {
+      "id": "AC-3",
+      "description": "On the same saved inputs and model the new prompt yields a direct answer where the old one summarized assessments.",
+      "verified": true,
+      "evidence": "Live A/B on qwen3:8b, single sample (FEATURE-037)"
+    },
+    {
+      "id": "AC-4",
+      "description": "Suites pass.",
+      "verified": true,
+      "evidence": "277 + 22 tests"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-035"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-23T22:00:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-037.md",
+    "handoff": "docs/06-handoffs/TASK-037.md"
+  },
+  "notes": [
+    "Branch is stacked on the README commit 85dc9ea (docs-only branch TASK-036).",
+    "Single live sample; language mixing not fixed.",
+    "Independent review pending."
+  ]
+}

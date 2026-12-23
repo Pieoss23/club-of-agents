@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Pieoss23/club-of-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/Pieoss23/club-of-agents/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-271-2ea44f)
+![Tests](https://img.shields.io/badge/tests-277-2ea44f)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Turn an ordinary Git repository into a multi-agent development environment: several agents work on the
@@ -80,7 +80,7 @@ engine as a separate, text-only control plane (`src/clubs/swarm/`).
 
 ## What this project demonstrates
 
-- **271 automated tests** (`python -m pytest -q`), plus 22 tests for the experimental harness
+- **277 automated tests** (`python -m pytest -q`), plus 22 tests for the experimental harness
   (`pytest experiments/tests`).
 - **Interchangeable providers.** Nine adapters — Claude, Codex, Gemini, OpenAI, OpenRouter, Ollama, shell, and two
   test doubles — behind one interface. The workflow engine does not know which model it is using.
