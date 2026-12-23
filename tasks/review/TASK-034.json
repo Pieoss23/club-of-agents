@@ -1,0 +1,109 @@
+{
+  "id": "TASK-034",
+  "title": "Resume by re-execution and lock hardening (review fixes)",
+  "objective": "Fix the two reproduced defects from the review of TASK-029..033 and the cheap minor findings without weakening fail-closed handling of corruption.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-034-resume-rerun-lock-hardening",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Resume re-executes missing/stale/rejected tasks with archived evidence",
+    "Race-free lock recovery and token-checked release",
+    "Bounded structured extraction",
+    "Provider health protocol errors and credential redaction",
+    "Docs and tests"
+  ],
+  "allowed_paths": [
+    "ROADMAP_V2.md",
+    "docs/**",
+    "logs/**",
+    "src/clubs/cli.py",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-034.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "A run interrupted during evaluation, or with a stale/modified/rejected task, resumes by re-executing it and later tasks; old artifacts are archived and task.invalidated is emitted.",
+      "verified": true,
+      "evidence": "test_swarm_resume_rerun.py; updated engine tests"
+    },
+    {
+      "id": "AC-2",
+      "description": "Corruption signals (unreadable, identifier mismatch, forged policy, incomplete evidence, legacy digest) still fail closed without mutating the run.",
+      "verified": true,
+      "evidence": "test_corruption_signals_still_fail_closed; existing forged/legacy/evidence tests"
+    },
+    {
+      "id": "AC-3",
+      "description": "Only one process can win a stale-lock recovery; release never deletes another holder's lock; no partial lock file is observable.",
+      "verified": true,
+      "evidence": "test_loser_of_takeover_race...(mutation-checked); test_exactly_one_thread_wins...; release/publication tests"
+    },
+    {
+      "id": "AC-4",
+      "description": "Minor findings fixed or documented; suites pass.",
+      "verified": true,
+      "evidence": "264 + 22 tests; FEATURE-034 doc"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-033"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-23T19:30:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-034.md",
+    "handoff": "docs/06-handoffs/TASK-034.md"
+  },
+  "notes": [
+    "Stacked on TASK-033 commit 09ce1bc.",
+    "Behavior change: states previously rejected as ambiguous now re-run.",
+    "Second independent review pending."
+  ]
+}

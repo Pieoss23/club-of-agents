@@ -17,6 +17,7 @@ ModelT = TypeVar("ModelT", bound=BaseModel)
 
 MAX_REPAIR_RESPONSE_CHARS = 4000
 MAX_ERROR_CHARS = 1200
+MAX_FAILED_DECODES = 256  # bounds the cost of adversarial input such as tens of thousands of "{"
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _FENCE = re.compile(r"```[A-Za-z0-9_-]*\s*\n(.*?)```", re.DOTALL)
 _DECODER = json.JSONDecoder()
@@ -53,8 +54,10 @@ def strip_trailing_commas(text: str) -> str:
         if char == '"':
             in_string = True
         elif char == ",":
-            rest = text[index + 1:].lstrip()
-            if rest[:1] in ("}", "]"):
+            lookahead = index + 1
+            while lookahead < len(text) and text[lookahead].isspace():
+                lookahead += 1
+            if lookahead < len(text) and text[lookahead] in "}]":
                 continue
         out.append(char)
     return "".join(out)
@@ -64,6 +67,7 @@ def _objects_in(text: str) -> list[dict]:
     """Outermost JSON objects in text, in order, skipping over each decoded object."""
     found: list[dict] = []
     position = 0
+    failures = 0
     while True:
         start = text.find("{", position)
         if start == -1:
@@ -71,6 +75,9 @@ def _objects_in(text: str) -> list[dict]:
         try:
             value, consumed = _DECODER.raw_decode(text, start)
         except json.JSONDecodeError:
+            failures += 1
+            if failures >= MAX_FAILED_DECODES:
+                return found
             position = start + 1
             continue
         if isinstance(value, dict):

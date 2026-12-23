@@ -104,3 +104,15 @@ def test_engine_fails_clearly_after_repair_budget(tmp_path: Path) -> None:
     with pytest.raises(SwarmError, match="ceo-plan did not return valid structured output"):
         engine.run("Analyze architecture")
     assert len(backend.prompts) == 2
+
+
+def test_adversarial_input_is_bounded() -> None:
+    import time
+
+    started = time.monotonic()
+    assert candidate_objects("{" * 100_000) == []
+    assert candidate_objects("1," * 200_000 + "{") == []
+    assert strip_trailing_commas("[1," + " " * 50_000 + "]") == "[1" + " " * 50_000 + "]"
+    assert time.monotonic() - started < 2.0
+    # a valid object after a bounded number of broken openers is still found
+    assert candidate_objects("{ " * 100 + json.dumps(GOOD))

@@ -222,15 +222,27 @@ def test_completed_run_cannot_be_resumed(tmp_path: Path) -> None:
         resume_engine.resume(result.run_id)
 
 
-def test_partial_result_without_evaluation_is_not_resumed(tmp_path: Path) -> None:
+def test_result_without_evaluation_is_reexecuted_and_old_artifact_archived(tmp_path: Path) -> None:
     engine, _, _ = _engine(tmp_path, [PLAN, "Initial result", RuntimeError("evaluation offline")])
     with pytest.raises(SwarmError, match="evaluation offline"):
         engine.run("Analyze architecture")
-    run_id = next((tmp_path / ".clubs/swarm/runs").iterdir()).name
-    resume_engine, backend, _ = _engine(tmp_path, [ACCEPTED])
-    with pytest.raises(SwarmError, match="ambiguous partial"):
-        resume_engine.resume(run_id)
-    assert backend.prompts == []
+    run_dir = next((tmp_path / ".clubs/swarm/runs").iterdir())
+    assert (run_dir / "tasks/T1/result.json").is_file() and not (run_dir / "tasks/T1/evaluation.json").exists()
+
+    resume_engine, backend, _ = _engine(
+        tmp_path, ["Redone T1", ACCEPTED, "Refined", ACCEPTED, "Final after rerun"],
+    )
+    result = resume_engine.resume(run_dir.name)
+
+    assert result.final_answer == "Final after rerun" and len(backend.prompts) == 5
+    assert json.loads((run_dir / "tasks/T1/result.json").read_text(encoding="utf-8"))["content"] == "Redone T1"
+    archived = json.loads((run_dir / "tasks/T1/superseded/001-result.json").read_text(encoding="utf-8"))
+    assert archived["content"] == "Initial result"
+    events = [json.loads(l) for l in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    invalidated = [e for e in events if e["type"] == "task.invalidated"]
+    assert [e["task_id"] for e in invalidated] == ["T1"]
+    assert "without evaluation" in invalidated[0]["reason"] and invalidated[0]["archived"] == ["superseded/001-result.json"]
+    assert [e["sequence"] for e in events] == list(range(1, len(events) + 1))
 
 
 def test_synthesis_failure_reuses_all_tasks_and_only_retries_synthesis(tmp_path: Path) -> None:
@@ -272,7 +284,7 @@ def test_resume_rejects_policy_change_without_mutating_run(tmp_path: Path) -> No
     assert backend.prompts == []
 
 
-def test_resume_rejects_result_tampered_after_evaluation(tmp_path: Path) -> None:
+def test_result_modified_after_evaluation_is_never_reused_but_rerun_and_archived(tmp_path: Path) -> None:
     engine, _, _ = _engine(
         tmp_path, [PLAN, "Initial", ACCEPTED, RuntimeError("provider offline")],
     )
@@ -283,12 +295,18 @@ def test_resume_rejects_result_tampered_after_evaluation(tmp_path: Path) -> None
     persisted = json.loads(result_path.read_text(encoding="utf-8"))
     persisted["content"] = "Tampered after evaluation"
     result_path.write_text(json.dumps(persisted), encoding="utf-8")
-    resume_engine, backend, _ = _engine(tmp_path, [])
+    resume_engine, backend, _ = _engine(
+        tmp_path, ["Honest T1", ACCEPTED, "Refined", ACCEPTED, "Final"],
+    )
 
-    with pytest.raises(SwarmError, match="result digest does not match"):
-        resume_engine.resume(run_dir.name)
+    result = resume_engine.resume(run_dir.name)
 
-    assert backend.prompts == []
+    assert result.results[0].content == "Honest T1"
+    assert "Tampered after evaluation" not in "".join(backend.prompts)
+    archived = json.loads((run_dir / "tasks/T1/superseded/001-result.json").read_text(encoding="utf-8"))
+    assert archived["content"] == "Tampered after evaluation"
+    events = [json.loads(l) for l in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert "digest does not match" in next(e for e in events if e["type"] == "task.invalidated")["reason"]
 
 
 def test_resume_recalculates_and_rejects_forged_policy_acceptance(tmp_path: Path) -> None:

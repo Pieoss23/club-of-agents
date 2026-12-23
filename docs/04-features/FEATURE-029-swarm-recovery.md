@@ -26,7 +26,8 @@ original run; for this increment the public CLI resumes Ollama runs only.
 - Event sequence must be contiguous and all events must belong to the run.
 - Completed runs cannot be resumed.
 - Provider, model, and policy cannot change during resume.
-- Only a contiguous topological prefix of policy-accepted tasks is reused.
+- Only a contiguous topological prefix of verified, policy-accepted tasks is reused; the first task that is
+  not reusable and every later task are re-executed (TASK-034).
 - The kernel recalculates policy acceptance instead of trusting the persisted boolean.
 - Each reused result must match the SHA-256 bound into its evaluation and retain the complete expected
   kernel-evidence set.
@@ -37,21 +38,27 @@ original run; for this increment the public CLI resumes Ollama runs only.
 
 ## Supported recovery points
 
-- provider/process failure before a pending task result is persisted;
+- interruption or failure at any inference, including during task evaluation (the task is re-executed);
 - failure after one or more tasks are fully accepted;
-- failure before or during CEO synthesis when every task is accepted.
+- failure before or during CEO synthesis when every task is accepted;
+- a task rejected after all its iterations (re-executed with a fresh iteration budget);
+- a result modified after evaluation (never reused; re-executed).
 
-## Rejected states
+Re-execution archives the superseded artifacts under `tasks/<id>/superseded/NNN-result.json` and
+`NNN-evaluation.json` and emits `task.invalidated {task_id, reason, archived}`. Every task after the first
+non-reusable one is re-executed too, so no task is accepted against a stale dependency result.
+
+## Rejected states (fail closed)
 
 - no valid plan;
-- result without evaluation, or evaluation without result;
-- corrupt or mismatched task/agent identifiers;
-- a non-policy-accepted persisted evaluation;
-- an accepted task after an incomplete task;
+- unreadable or schema-invalid task artifacts;
+- mismatched task/agent identifiers;
+- a persisted policy decision that differs from the kernel's recomputation (forged acceptance);
+- an incomplete kernel-evidence set, or a legacy evaluation without a result digest;
 - completed run, corrupt event journal, incompatible provider/model/policy.
 
-These states are rejected instead of guessed. Later increments may add a transaction marker that makes
-more partial states safely replayable.
+Corruption is rejected instead of guessed; a missing, stale, or rejected evaluation is not corruption and
+is re-executed.
 
 The result digest detects an evaluation/result mismatch but is not an authenticated signature. A local
 actor able to rewrite both artifacts coherently remains outside the current single-user filesystem threat

@@ -25,7 +25,7 @@ Independent reviews have **not** been run yet; `logs/reviews/TASK-029.md` is int
 
 - No cross-process writer lock: two concurrent resumes of one run are unsupported.
 - The digest detects mismatch but is not a signature.
-- Result persisted without evaluation is rejected, not replayed.
+- (Superseded by TASK-034) a result persisted without its evaluation is now re-executed on resume.
 - Rollback: remove the three inspection/resume commands, `repository.py`, and `SwarmEngine.resume`;
   `schema_version` and `result_sha256` fields are additive and optional on read.
 

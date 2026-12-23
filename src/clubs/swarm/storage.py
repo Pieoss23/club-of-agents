@@ -155,6 +155,22 @@ class RunStore:
             handle.write(json.dumps(value, ensure_ascii=False) + "\n")
         return destination
 
+    def archive_task_artifacts(self, task_id: str) -> list[str]:
+        """Move a task's result/evaluation to tasks/<id>/superseded/ so re-execution never destroys evidence."""
+        task_dir = self._destination(f"tasks/{task_id}")
+        archive = task_dir / "superseded"
+        moved: list[str] = []
+        for name in ("result.json", "evaluation.json"):
+            source = task_dir / name
+            if not source.is_file():
+                continue
+            archive.mkdir(parents=True, exist_ok=True)
+            number = len(list(archive.glob(f"*-{name}"))) + 1
+            destination = archive / f"{number:03d}-{name}"
+            os.replace(source, destination)
+            moved.append(f"superseded/{destination.name}")
+        return moved
+
     def update_manifest(self, manifest: RunManifest, **changes: object) -> RunManifest:
         updated = manifest.model_copy(update={**changes, "updated_at": now_iso()})
         self.write_json("manifest.json", updated)

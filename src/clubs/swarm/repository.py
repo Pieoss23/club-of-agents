@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -12,6 +13,13 @@ from clubs.swarm.models import (
 )
 from clubs.swarm.policy import PolicyEngine
 from clubs.swarm.storage import RunStore
+
+
+@dataclass
+class ResumePlan:
+    results: dict[str, TaskResult]
+    evaluations: list[EvaluationRecord]
+    invalidated: dict[str, str]  # task id -> reason its persisted artifacts are superseded
 
 
 class RunArtifactError(ValueError):
@@ -99,65 +107,83 @@ class RunRepository:
                 ))
         return summaries
 
-    def load_accepted_results(
-        self, run_id: str, plan: CEOPlan, policy: SwarmPolicy,
-    ) -> tuple[dict[str, TaskResult], list[EvaluationRecord]]:
-        """Load the accepted prefix of a sequential run and reject ambiguous partial state."""
+    def plan_resume(self, run_id: str, plan: CEOPlan, policy: SwarmPolicy) -> ResumePlan:
+        """Split the plan into a reusable accepted prefix and tasks that must be re-executed.
+
+        A task is reusable only if its result and evaluation both exist, the evaluation's digest matches the
+        result, and the kernel policy accepts it. A task whose pair is incomplete, stale (digest mismatch) or
+        rejected is re-executed, together with every later task in topological order (their dependency
+        results may change). Corruption signals are never re-executed silently: unreadable artifacts,
+        mismatching identifiers, forged policy decisions, incomplete kernel evidence and legacy evaluations
+        without a digest raise RunArtifactError.
+        """
         store = self.open(run_id)
         results: dict[str, TaskResult] = {}
         evaluations: list[EvaluationRecord] = []
+        invalidated: dict[str, str] = {}
         policy_engine = PolicyEngine(policy)
-        pending_seen = False
+        first_pending: str | None = None
         for task in topological_order(plan.tasks):
+            if first_pending is not None:
+                if any((store.path / "tasks" / task.id / name).is_file() for name in ("result.json", "evaluation.json")):
+                    invalidated[task.id] = f"upstream task {first_pending} must be re-executed"
+                continue
             result_path = store.path / "tasks" / task.id / "result.json"
             evaluation_path = store.path / "tasks" / task.id / "evaluation.json"
-            has_result = result_path.is_file()
-            has_evaluation = evaluation_path.is_file()
-            if not has_result and not has_evaluation:
-                pending_seen = True
-                continue
-            if has_result != has_evaluation:
-                raise RunArtifactError(
-                    f"run {run_id} task {task.id} has ambiguous partial result/evaluation state"
+            has_result, has_evaluation = result_path.is_file(), evaluation_path.is_file()
+            reason = self._pending_reason(has_result, has_evaluation)
+            if reason is None:
+                reason = self._reuse_or_reason(
+                    run_id, store, task, policy_engine, results, evaluations,
                 )
-            try:
-                result = TaskResult.model_validate(store.read_json(f"tasks/{task.id}/result.json"))
-                evaluation = EvaluationRecord.model_validate(store.read_json(f"tasks/{task.id}/evaluation.json"))
-            except (ValueError, ValidationError) as error:
-                raise RunArtifactError(f"run {run_id} task {task.id} has invalid persisted state: {error}") from error
-            if result.task_id != task.id or result.agent_id != task.assigned_agent or evaluation.task_id != task.id:
-                raise RunArtifactError(f"run {run_id} task {task.id} persisted identifiers do not match the plan")
-            if evaluation.result_sha256 is None:
-                raise RunArtifactError(
-                    f"run {run_id} task {task.id} has no result digest and cannot be safely reused"
-                )
-            actual_digest = task_result_sha256(result)
-            if actual_digest != evaluation.result_sha256:
-                raise RunArtifactError(f"run {run_id} task {task.id} result digest does not match its evaluation")
-            decision = policy_engine.evaluate_assessment(evaluation.model_assessment)
-            if (
-                evaluation.policy_accepted != decision.accepted
-                or evaluation.policy_reasons != decision.reasons
-            ):
-                raise RunArtifactError(
-                    f"run {run_id} task {task.id} persisted policy decision does not match kernel policy"
-                )
-            evidence_kinds = {evidence.kind for evidence in evaluation.kernel_evidence}
-            required_evidence = {
-                "schema_validation", "dependency_delivery", "inference_completion", "artifact_persistence",
-            }
-            if evidence_kinds != required_evidence:
-                raise RunArtifactError(
-                    f"run {run_id} task {task.id} does not contain the required kernel evidence set"
-                )
-            if not decision.accepted:
-                raise RunArtifactError(
-                    f"run {run_id} task {task.id} was not policy-accepted and cannot be resumed safely"
-                )
-            if pending_seen:
-                raise RunArtifactError(
-                    f"run {run_id} has accepted task {task.id} after an incomplete task"
-                )
-            results[task.id] = result
-            evaluations.append(evaluation)
-        return results, evaluations
+            if reason is not None:
+                first_pending = task.id
+                if has_result or has_evaluation:
+                    invalidated[task.id] = reason
+        return ResumePlan(results=results, evaluations=evaluations, invalidated=invalidated)
+
+    @staticmethod
+    def _pending_reason(has_result: bool, has_evaluation: bool) -> str | None:
+        if not has_result and not has_evaluation:
+            return "not started"
+        if has_result and not has_evaluation:
+            return "result without evaluation (interrupted before evaluation was persisted)"
+        if has_evaluation and not has_result:
+            return "evaluation without result"
+        return None
+
+    def _reuse_or_reason(
+        self, run_id: str, store: RunStore, task, policy_engine: PolicyEngine,
+        results: dict[str, TaskResult], evaluations: list[EvaluationRecord],
+    ) -> str | None:
+        """Append the task to the reusable prefix and return None, or return why it must re-run."""
+        try:
+            result = TaskResult.model_validate(store.read_json(f"tasks/{task.id}/result.json"))
+            evaluation = EvaluationRecord.model_validate(store.read_json(f"tasks/{task.id}/evaluation.json"))
+        except (ValueError, ValidationError) as error:
+            raise RunArtifactError(f"run {run_id} task {task.id} has invalid persisted state: {error}") from error
+        if result.task_id != task.id or result.agent_id != task.assigned_agent or evaluation.task_id != task.id:
+            raise RunArtifactError(f"run {run_id} task {task.id} persisted identifiers do not match the plan")
+        if evaluation.result_sha256 is None:
+            raise RunArtifactError(
+                f"run {run_id} task {task.id} has no result digest and cannot be safely reused"
+            )
+        decision = policy_engine.evaluate_assessment(evaluation.model_assessment)
+        if evaluation.policy_accepted != decision.accepted or evaluation.policy_reasons != decision.reasons:
+            raise RunArtifactError(
+                f"run {run_id} task {task.id} persisted policy decision does not match kernel policy"
+            )
+        required_evidence = {
+            "schema_validation", "dependency_delivery", "inference_completion", "artifact_persistence",
+        }
+        if {evidence.kind for evidence in evaluation.kernel_evidence} != required_evidence:
+            raise RunArtifactError(
+                f"run {run_id} task {task.id} does not contain the required kernel evidence set"
+            )
+        if task_result_sha256(result) != evaluation.result_sha256:
+            return "stale or modified result: digest does not match its evaluation"
+        if not decision.accepted:
+            return "evaluation was rejected by kernel policy"
+        results[task.id] = result
+        evaluations.append(evaluation)
+        return None

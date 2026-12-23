@@ -40,7 +40,8 @@ documented demo; v1 CLI regressions remain green.
 - Implemented in TASK-031: deterministic structured-output extraction and a bounded, field-specific repair prompt.
 - Implemented in TASK-032: read-only provider diagnostics (`swarm doctor`) and run/resume preflight.
 - Configurable ready-queue scheduling while preserving the default concurrency of one.
-- Future recovery work: resume partially evaluated tasks, broader artifact signatures, and crash-safe cancellation.
+- Implemented in TASK-034: partially evaluated, stale, and rejected tasks are re-executed on resume with archived evidence; lock takeover is race-free.
+- Future recovery work: broader artifact signatures and continuing (not repeating) a partially evaluated task.
 
 ## V2.2 — evaluation and evidence
 

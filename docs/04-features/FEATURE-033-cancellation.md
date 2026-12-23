@@ -11,9 +11,9 @@
 
 - On Windows a blocking HTTP read may not be interrupted by Ctrl+C until the response arrives or the
   inference timeout elapses; press Ctrl+C again or lower `--timeout`.
-- An interrupt landing between writing `result.json` and `evaluation.json` leaves a partial pair, which resume
-  still rejects as ambiguous (crash-safe cancellation remains roadmap work). Interrupts during inference, the
-  common case, are safe.
+- An interrupt landing between writing `result.json` and `evaluation.json` (or during the evaluation
+  inference) leaves a result without evaluation; since TASK-034 resume re-executes that task and archives the
+  stale result, so every interrupt point is recoverable at the cost of repeating one task.
 - Cancel-before-plan is not resumable.
 - Older CoA versions cannot read a manifest with status `cancelled`.
 

@@ -113,3 +113,88 @@ def test_run_time_budget_stops_run(tmp_path: Path, monkeypatch) -> None:
     with pytest.raises(SwarmError, match="run time budget exhausted"):
         engine.run("Analyze architecture")
     assert len(backend.prompts) == 1
+
+
+# ---- TASK-034 hardening -------------------------------------------------------------------------------------
+import os
+import threading
+
+from clubs.swarm.locking import TAKEOVER_NAME
+
+
+def _stale_lock(path: Path) -> str:
+    raw = json.dumps({"pid": 2**22 + 4242, "host": socket.gethostname(), "acquired_at": "x", "token": "dead"})
+    (path / LOCK_NAME).write_text(raw, encoding="utf-8")
+    return raw
+
+
+def test_loser_of_takeover_race_never_deletes_the_winners_fresh_lock(tmp_path: Path) -> None:
+    observed = _stale_lock(tmp_path)
+    winner, loser = RunLock(tmp_path), RunLock(tmp_path)
+    winner.acquire()  # completes its takeover between the loser's read and the loser's takeover
+    with pytest.raises(RunLockedError, match="changed during recovery"):
+        loser._take_over(observed, "pid x")
+    assert winner._held and not loser._held
+    assert json.loads((tmp_path / LOCK_NAME).read_text(encoding="utf-8"))["token"] == winner._token
+    winner.release()
+    assert not (tmp_path / LOCK_NAME).exists()
+
+
+def test_exactly_one_thread_wins_a_stale_lock_race(tmp_path: Path) -> None:
+    _stale_lock(tmp_path)
+    locks = [RunLock(tmp_path) for _ in range(12)]
+    barrier = threading.Barrier(len(locks))
+    outcomes: list[bool] = []
+
+    def worker(lock: RunLock) -> None:
+        barrier.wait()
+        try:
+            lock.acquire()
+            outcomes.append(True)
+        except RunLockedError:
+            outcomes.append(False)
+
+    threads = [threading.Thread(target=worker, args=(lock,)) for lock in locks]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert outcomes.count(True) == 1 and sum(lock._held for lock in locks) == 1
+    assert not (tmp_path / TAKEOVER_NAME).exists()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_release_only_removes_its_own_lock(tmp_path: Path) -> None:
+    mine = RunLock(tmp_path).acquire()
+    (tmp_path / LOCK_NAME).write_text(json.dumps({"pid": 1, "host": "x", "token": "someone-else"}), encoding="utf-8")
+    mine.release()
+    assert (tmp_path / LOCK_NAME).exists()
+
+
+def test_unreadable_lock_blocks_until_old_then_is_recovered(tmp_path: Path) -> None:
+    (tmp_path / LOCK_NAME).write_text("", encoding="utf-8")
+    with pytest.raises(RunLockedError, match="delete it manually"):
+        RunLock(tmp_path).acquire()
+    old = (tmp_path / LOCK_NAME).stat().st_mtime - 3600
+    os.utime(tmp_path / LOCK_NAME, (old, old))
+    lock = RunLock(tmp_path).acquire()
+    assert lock._held
+    lock.release()
+
+
+def test_takeover_mutex_blocks_fresh_and_is_reclaimed_when_stale(tmp_path: Path) -> None:
+    _stale_lock(tmp_path)
+    (tmp_path / TAKEOVER_NAME).write_text("", encoding="utf-8")
+    with pytest.raises(RunLockedError, match="recovering"):
+        RunLock(tmp_path).acquire()
+    old = (tmp_path / TAKEOVER_NAME).stat().st_mtime - 3600
+    os.utime(tmp_path / TAKEOVER_NAME, (old, old))
+    RunLock(tmp_path).acquire().release()
+
+
+def test_published_lock_is_always_complete(tmp_path: Path) -> None:
+    lock = RunLock(tmp_path).acquire()
+    payload = json.loads((tmp_path / LOCK_NAME).read_text(encoding="utf-8"))
+    assert payload["pid"] == os.getpid() and payload["token"] == lock._token
+    assert not list(tmp_path.glob("*.tmp"))
+    lock.release()

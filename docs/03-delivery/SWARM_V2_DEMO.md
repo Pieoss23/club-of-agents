@@ -73,7 +73,7 @@ These commands use simulated inference and do not require Ollama.
   synthesis are separate inference calls.
 - The same model performs creation and review; independence is procedural, not model-level.
 - A malformed response receives one repair attempt by default.
-- Resume is limited to runs with a validated plan and an unambiguous prefix of digest-bound accepted tasks.
+- Resume is limited to runs with a validated plan; it reuses digest-bound accepted tasks and re-executes the rest.
 - Prompt and result files may contain sensitive mission data.
 - The command performs no shell execution, repository editing, external browsing, or MCP tool calls.
 
@@ -130,6 +130,7 @@ orchestration and policy passed; factual applicability was not independently ver
 
 Resume is appropriate when a provider/process failure occurred before the current task result was
 persisted. It reuses fully accepted tasks and writes into the same run directory. It intentionally refuses
-completed runs, missing plans, incompatible model/policy, corrupt journals, rejected tasks, and ambiguous
-partial result/evaluation pairs. A second concurrent resume is refused while the first holds `.lock`; a lock orphaned by a crashed local process
+completed runs, missing plans, incompatible model/policy, corrupt journals, and corrupt or forged task
+artifacts. Tasks that were interrupted mid-evaluation, are stale, or were rejected are re-executed (the old
+files are kept under `tasks/<id>/superseded/` and `task.invalidated` events explain why). A second concurrent resume is refused while the first holds `.lock`; a lock orphaned by a crashed local process
 is recovered automatically.

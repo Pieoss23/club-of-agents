@@ -6,6 +6,7 @@ writes anything, so it is safe to run before every swarm run or resume.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -49,15 +50,24 @@ def _model_matches(requested: str, installed: str) -> bool:
     return ":" not in requested and installed == f"{requested}:latest"
 
 
+def _display(url: str) -> str:
+    """The URL without any user:password@ part, safe to print."""
+    parsed = urllib.parse.urlparse(url)
+    if "@" not in parsed.netloc:
+        return url
+    return urllib.parse.urlunparse(parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[1]))
+
+
 def check_provider(
     base_url: str, model: str, *, timeout: float = 5.0,
     fetch: Callable[..., object] = urllib.request.urlopen,
 ) -> HealthReport:
     base = base_url.rstrip("/")
+    shown = _display(base)
     checks: list[HealthCheck] = []
 
     def report(latency: int | None = None, models: list[str] | None = None) -> HealthReport:
-        return HealthReport(base, model, checks, latency, (models or [])[:MAX_LISTED_MODELS])
+        return HealthReport(shown, model, checks, latency, (models or [])[:MAX_LISTED_MODELS])
 
     parsed = urllib.parse.urlparse(base)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -70,12 +80,12 @@ def check_provider(
         with fetch(request, timeout=timeout) as response:  # type: ignore[operator]
             raw = response.read(MAX_BODY_BYTES + 1)
     except urllib.error.HTTPError as error:
-        checks.append(HealthCheck("endpoint", False, f"HTTP {error.code} from {base}/models"))
+        checks.append(HealthCheck("endpoint", False, f"HTTP {error.code} from {shown}/models"))
         return report()
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as error:
         reason = getattr(error, "reason", error)
         checks.append(HealthCheck(
-            "endpoint", False, f"cannot reach {base} ({reason}); is `ollama serve` running?",
+            "endpoint", False, f"cannot reach {shown} ({reason}); is `ollama serve` running?",
         ))
         return report()
     latency = int((time.monotonic() - began) * 1000)

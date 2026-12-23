@@ -127,13 +127,14 @@ class SwarmEngine:
             )
 
         store = self.store_factory(self.root)
-        lock = RunLock(store.path).acquire()
-        self._started_at = time.monotonic()
+        lock = RunLock(store.path)
         manifest = RunManifest(
             run_id=store.run_id, mission=mission,
             provider=self.router.provider_name, model=self.router.model,
         )
         try:
+            lock.acquire()
+            self._started_at = time.monotonic()
             store.write_json("manifest.json", manifest)
             store.write_json("policy.json", self.policy)
             store.emit("run.started", mission=mission)
@@ -163,11 +164,12 @@ class SwarmEngine:
             run_path = RunRepository(self.root).open(run_id).path
         except RunArtifactError as error:
             raise SwarmError(str(error)) from error
+        lock = RunLock(run_path)
         try:
-            lock = RunLock(run_path).acquire()
-        except RunLockedError as error:
-            raise SwarmError(f"cannot resume {run_id}: {error}") from error
-        try:
+            try:
+                lock.acquire()
+            except RunLockedError as error:
+                raise SwarmError(f"cannot resume {run_id}: {error}") from error
             self._started_at = time.monotonic()
             return self._resume_locked(run_id)
         finally:
@@ -190,13 +192,17 @@ class SwarmEngine:
             plan = repository.load_plan(run_id)
             self.policy_engine.validate_plan(plan)
             repository.load_events(run_id)
-            results, evaluations = repository.load_accepted_results(run_id, plan, persisted_policy)
+            resume_plan = repository.plan_resume(run_id, plan, persisted_policy)
+            results, evaluations = resume_plan.results, resume_plan.evaluations
             store = repository.open(run_id)
         except (RunArtifactError, PlanValidationError, ValueError) as error:
             raise SwarmError(str(error)) from error
 
         try:
             store.emit("run.resumed", reused_tasks=len(results), prior_status=manifest.status)
+            for task_id, reason in resume_plan.invalidated.items():
+                archived = store.archive_task_artifacts(task_id)
+                store.emit("task.invalidated", task_id=task_id, reason=reason, archived=archived)
             manifest = store.update_manifest(manifest, status="running", failure=None)
             return self._execute(
                 store, manifest, plan, create_agents=False,

@@ -150,3 +150,16 @@ def test_skip_preflight_bypasses_check_and_resume_is_checked(tmp_path, monkeypat
     allowed = runner.invoke(app, ["swarm", "resume", run_id, "--path", str(tmp_path), "--skip-preflight"])
     assert allowed.exit_code == 0, allowed.output
     assert "Recovered" in allowed.output
+
+
+def test_http_protocol_errors_and_credentials_are_handled() -> None:
+    import http.client
+
+    def garbage(request, timeout):
+        raise http.client.BadStatusLine("garbage")
+
+    report = check_provider("http://user:secret@h:11434/v1", "m", fetch=garbage)
+    assert not report.ok and report.first_failure.name == "endpoint"
+    assert "secret" not in report.base_url and "secret" not in report.first_failure.detail
+    ok = check_provider("http://user:secret@h/v1", "m", fetch=_fetch_returning(_models("m")))
+    assert ok.ok and "secret" not in ok.base_url

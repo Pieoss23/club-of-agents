@@ -49,7 +49,8 @@ or cross-run events are rejected.
 
 Resumes an Ollama run in the same directory using its persisted model and policy. Fully accepted tasks
 are reused; remaining tasks and synthesis continue with monotonically increasing event/inference
-sequences. Ambiguous or incompatible state is rejected. Concurrent resume of the same run is unsupported.
+sequences. Interrupted, stale, or rejected tasks are re-executed (old files archived under
+`tasks/<id>/superseded/`); corrupt, forged, or incompatible state is rejected. Concurrent resume of the same run is unsupported.
 
 ## `club`
 

@@ -13,6 +13,14 @@ duration and remove it in a `finally` block. `resume` takes the lock before read
 - Limits: advisory, cooperating processes only; pid reuse can make a stale lock look live (safe direction);
   network filesystems are unsupported.
 
+### Hardening (TASK-034)
+
+The lock file is published atomically and complete (temp file + `os.link`). Stale recovery (dead pid, or an
+unreadable lock older than 60 s) runs under a short `.lock.takeover` mutex that re-verifies the lock's identity,
+so the loser of a recovery race never deletes the winner's lock; a takeover mutex older than 60 s is reclaimed.
+`release` removes only a lock carrying its own token and never raises. On Windows, access-denied from the pid
+probe counts as "alive". An unreadable lock younger than 60 s blocks with a message naming the file to delete.
+
 ## Latency accounting
 
 Each inference artifact gains `duration_seconds`, `prompt_chars`, `response_chars`; the `inference.completed`
@@ -26,6 +34,10 @@ event gains `duration_seconds`. Older artifacts without these fields remain vali
 Both are checked before an inference starts and fail the run with a clear error; they are part of the
 persisted policy, so resuming with a changed budget is rejected as a policy mismatch (raise it by starting a
 new run). In-flight inference is not interrupted.
+
+Asymmetry: `max_inferences` counts inferences already on disk, so a run stopped by an exhausted inference budget
+stops again immediately on every resume (the policy cannot be changed); start a new run to get a new budget.
+`max_run_seconds` restarts at every resume.
 
 ## Rollback
 

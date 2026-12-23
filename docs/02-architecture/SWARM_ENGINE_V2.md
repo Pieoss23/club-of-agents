@@ -156,18 +156,21 @@ Resume is deliberately fail-closed:
 1. reject a completed run;
 2. require the same provider, model, and exact persisted policy;
 3. require a valid plan and event journal;
-4. load only a contiguous topological prefix of task result/evaluation pairs with
-   `policy_accepted: true`;
-5. recompute the policy decision, verify its persisted reasons, require the full kernel-evidence set, and
-   verify the result SHA-256 stored by its evaluation;
-6. reject partial result/evaluation pairs, rejected evaluations, missing legacy digests, or accepted tasks
-   after a gap;
-7. reopen the existing store, continue event and inference sequence numbers, emit `run.resumed`, mark
-   accepted tasks `task.reused`, and execute the remaining suffix.
+4. reuse only a contiguous topological prefix of fully verified tasks (result and evaluation present,
+   result SHA-256 matches the evaluation, kernel policy accepts it);
+5. recompute the policy decision, verify its persisted reasons, and require the full kernel-evidence set;
+6. fail closed on corruption signals: unreadable artifacts, mismatching identifiers, forged policy
+   decisions, incomplete evidence sets, and legacy evaluations without a digest;
+7. re-execute the first task that is not reusable (missing or stale evaluation, modified result, or an
+   evaluation rejected by policy) and every later task, because their dependency inputs may change.
+   Superseded `result.json`/`evaluation.json` are moved to `tasks/<id>/superseded/NNN-*` and a
+   `task.invalidated` event records the reason, so no evidence is destroyed;
+8. reopen the existing store, continue event and inference sequence numbers, emit `run.resumed`, mark
+   reused tasks `task.reused`, and execute the remaining suffix (a re-executed task gets a fresh
+   iteration budget).
 
-This supports failure before a task result is persisted and failure during final synthesis. Recovery from
-a result persisted without its evaluation is currently rejected because replay semantics would be
-ambiguous. Inspection commands never open an inference backend and are tested not to alter run bytes.
+This supports interruption at any inference point (including during evaluation) and failure during final
+synthesis. Inspection commands never open an inference backend and are tested not to alter run bytes.
 
 ## Provider compatibility
 
@@ -188,8 +191,8 @@ Manager concurrency exceeds policy.
 
 ## Known limitations
 
-- Resume requires a persisted validated plan and an unambiguous accepted task prefix; partially evaluated
-  tasks are not yet recoverable.
+- Resume requires a persisted validated plan. Partially evaluated tasks are re-executed, not continued;
+  an interrupt that lands between two file writes is also re-executed, never trusted.
 - No streaming or token accounting.
 - No context-window/token budgeting yet; a character cap is enforced after the backend returns its response.
 - One process and one inference at a time.
