@@ -76,15 +76,40 @@ class RunLock:
         })
 
     def _create(self) -> None:
-        """Atomically publish a complete lock file; raises FileExistsError if one exists."""
+        """Publish a complete lock file.
+
+        Raises FileExistsError if a lock exists and RunLockedError if a lock cannot be created at all. Uses
+        temp file + hard link (atomic and complete); on filesystems without hard links (FAT/exFAT, some SMB
+        shares, some bind mounts) it falls back to O_EXCL creation followed by write + fsync.
+        """
         temp = self.path.with_name(f"{LOCK_NAME}.{uuid.uuid4().hex}.tmp")
-        temp.write_text(self._payload(), encoding="utf-8")
         try:
-            os.link(temp, self.path)
+            temp.write_text(self._payload(), encoding="utf-8")
+        except OSError as error:
+            raise RunLockedError(f"cannot create run lock in {self.path.parent}: {error}") from None
+        try:
+            try:
+                os.link(temp, self.path)
+            except FileExistsError:
+                raise
+            except OSError:
+                self._create_exclusive()
         finally:
             with suppress(OSError):
                 temp.unlink()
         self._held = True
+
+    def _create_exclusive(self) -> None:
+        fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)  # FileExistsError propagates
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(self._payload())
+                handle.flush()
+                os.fsync(handle.fileno())
+        except OSError as error:
+            with suppress(OSError):
+                self.path.unlink()
+            raise RunLockedError(f"cannot write run lock {self.path}: {error}") from None
 
     # -- inspection -----------------------------------------------------------------------------------
     def _read_raw(self) -> str | None:

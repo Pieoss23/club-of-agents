@@ -201,8 +201,13 @@ class SwarmEngine:
         try:
             store.emit("run.resumed", reused_tasks=len(results), prior_status=manifest.status)
             for task_id, reason in resume_plan.invalidated.items():
-                archived = store.archive_task_artifacts(task_id)
-                store.emit("task.invalidated", task_id=task_id, reason=reason, archived=archived)
+                # Audit first: the event is durable before any file moves, so a crash cannot lose it.
+                moves = store.prepare_archive(task_id)
+                store.emit(
+                    "task.invalidated", task_id=task_id, reason=reason,
+                    archived=[f"superseded/{destination.name}" for _, destination in moves],
+                )
+                store.apply_archive(moves)
             manifest = store.update_manifest(manifest, status="running", failure=None)
             return self._execute(
                 store, manifest, plan, create_agents=False,

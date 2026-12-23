@@ -1,0 +1,106 @@
+{
+  "id": "TASK-035",
+  "title": "Fixes from the TASK-034 independent review",
+  "objective": "Make the lock work without hard-link support, make archive numbering non-destructive, and make the invalidation audit event durable before files move.",
+  "status": "review",
+  "priority": "high",
+  "owner": {
+    "agent_id": "codex",
+    "role": "runtime-implementer",
+    "branch": "agent/runtime/TASK-035-review-fixes",
+    "worktree": "C:/dev/pi/club-of-agents-v2-1"
+  },
+  "scope": [
+    "Lock fallback without os.link and clean errors",
+    "Non-overwriting archive numbering",
+    "Emit task.invalidated before moving files",
+    "Tests and docs"
+  ],
+  "allowed_paths": [
+    "docs/**",
+    "logs/**",
+    "src/clubs/swarm/**",
+    "tasks/review/TASK-035.json",
+    "tests/clubs/test_swarm_*.py"
+  ],
+  "forbidden_paths": [
+    ".clubs/runtime/**",
+    ".clubs/swarm/runs/**",
+    "experiments/results/**",
+    "src/clubs/adapters/shell.py",
+    "src/clubs/adapters/claude.py",
+    "src/clubs/adapters/codex.py",
+    "tasks/review/TASK-028.json"
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "Locking works when os.link is unsupported; any lock-creation failure surfaces as RunLockedError/SwarmError.",
+      "verified": true,
+      "evidence": "test_lock_falls_back_to_exclusive_create_without_hard_links; test_stale_takeover_works_without_hard_links; test_uncreatable_lock...; test_resume_reports_uncreatable_lock_as_swarm_error (mutation-checked)"
+    },
+    {
+      "id": "AC-2",
+      "description": "Archive numbering never overwrites kept evidence after gaps or partial batches.",
+      "verified": true,
+      "evidence": "test_archive_never_overwrites_after_numbering_gaps (mutation-checked)"
+    },
+    {
+      "id": "AC-3",
+      "description": "The invalidation event is durable before any file moves.",
+      "verified": true,
+      "evidence": "test_invalidation_event_is_durable_before_files_move (mutation-checked)"
+    },
+    {
+      "id": "AC-4",
+      "description": "Suites pass; remaining review items documented as limits.",
+      "verified": true,
+      "evidence": "271 + 22 tests; FEATURE-035 doc"
+    }
+  ],
+  "required_tests": [
+    "pytest -q",
+    "pytest experiments/tests -q",
+    "fault-injection integration test: fail after T1, resume without replaying T1"
+  ],
+  "verification_commands": [
+    "pytest -q",
+    "pytest experiments/tests -q"
+  ],
+  "dependencies": [
+    "TASK-034"
+  ],
+  "blocked_by": [],
+  "expected_artifacts": [
+    "Run repository and inspection API",
+    "Resumable swarm engine",
+    "Inspection and resume CLI commands",
+    "Fault-injection unit and integration tests",
+    "Feature documentation, test log, review log, and handoff"
+  ],
+  "risk": {
+    "level": "high",
+    "reasons": [
+      "Recovery can duplicate expensive work or corrupt an existing audit trail if state detection is wrong",
+      "Persisted artifacts are untrusted inputs and must be validated before reuse",
+      "CLI additions must preserve all v1 and v2.0 workflows"
+    ],
+    "reviewers": [
+      "independent-runtime-reviewer",
+      "independent-test-reviewer"
+    ]
+  },
+  "audit": {
+    "started_at": "2026-12-23T21:00:00Z",
+    "completed_at": null,
+    "commits": [],
+    "pull_request": null,
+    "test_log": "logs/tests/TASK-035.md",
+    "handoff": "docs/06-handoffs/TASK-035.md"
+  },
+  "notes": [
+    "Stacked on TASK-034 commit 4c6efcb.",
+    "Review items 2, 5, 6, 7 intentionally left as documented limits.",
+    "Hard-link refusal simulated, not tested on a real FAT/SMB volume."
+  ]
+}

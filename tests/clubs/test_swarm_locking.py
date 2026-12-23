@@ -10,6 +10,7 @@ from clubs.swarm import SwarmEngine, SwarmError, SwarmPolicy
 from clubs.swarm.inference import InferenceRouter, ResourceManager
 from clubs.swarm.locking import LOCK_NAME, RunLock, RunLockedError
 from test_swarm_engine import ACCEPTED, PLAN, FakeBackend
+from clubs.swarm import SwarmError
 
 
 def _engine(tmp_path: Path, responses, **policy) -> tuple[SwarmEngine, FakeBackend]:
@@ -198,3 +199,51 @@ def test_published_lock_is_always_complete(tmp_path: Path) -> None:
     assert payload["pid"] == os.getpid() and payload["token"] == lock._token
     assert not list(tmp_path.glob("*.tmp"))
     lock.release()
+
+
+# ---- TASK-035: filesystems without hard links ---------------------------------------------------------------
+def _no_hard_links(monkeypatch) -> None:
+    def refuse(src, dst, **kwargs):
+        raise OSError(95, "hard links not supported")
+
+    monkeypatch.setattr("clubs.swarm.locking.os.link", refuse)
+
+
+def test_lock_falls_back_to_exclusive_create_without_hard_links(tmp_path: Path, monkeypatch) -> None:
+    _no_hard_links(monkeypatch)
+    first = RunLock(tmp_path).acquire()
+    payload = json.loads((tmp_path / LOCK_NAME).read_text(encoding="utf-8"))
+    assert payload["token"] == first._token and not list(tmp_path.glob("*.tmp"))
+    with pytest.raises(RunLockedError, match="locked by pid"):
+        RunLock(tmp_path).acquire()
+    first.release()
+    assert not (tmp_path / LOCK_NAME).exists()
+
+
+def test_stale_takeover_works_without_hard_links(tmp_path: Path, monkeypatch) -> None:
+    _no_hard_links(monkeypatch)
+    _stale_lock(tmp_path)
+    lock = RunLock(tmp_path).acquire()
+    assert lock._held
+    lock.release()
+
+
+def test_uncreatable_lock_is_a_run_locked_error_not_a_raw_oserror(tmp_path: Path) -> None:
+    with pytest.raises(RunLockedError, match="cannot create run lock"):
+        RunLock(tmp_path / "does-not-exist").acquire()
+
+
+def test_resume_reports_uncreatable_lock_as_swarm_error(tmp_path: Path, monkeypatch) -> None:
+    engine, _ = _engine(tmp_path, [PLAN, "Initial", ACCEPTED, RuntimeError("offline")])
+    with pytest.raises(SwarmError):
+        engine.run("Analyze architecture")
+    run_dir = next((tmp_path / ".clubs/swarm/runs").iterdir())
+
+    def broken(self) -> None:
+        raise RunLockedError("cannot create run lock: disk full")
+
+    monkeypatch.setattr(RunLock, "_create", broken)
+    resumed, backend = _engine(tmp_path, [])
+    with pytest.raises(SwarmError, match="cannot resume .*disk full"):
+        resumed.resume(run_dir.name)
+    assert backend.prompts == []

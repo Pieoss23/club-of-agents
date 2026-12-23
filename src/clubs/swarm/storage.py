@@ -155,21 +155,39 @@ class RunStore:
             handle.write(json.dumps(value, ensure_ascii=False) + "\n")
         return destination
 
-    def archive_task_artifacts(self, task_id: str) -> list[str]:
-        """Move a task's result/evaluation to tasks/<id>/superseded/ so re-execution never destroys evidence."""
+    def prepare_archive(self, task_id: str) -> list[tuple[Path, Path]]:
+        """Plan moving a task's result/evaluation to tasks/<id>/superseded/NNN-*.
+
+        One batch number (highest existing number + 1, across both file kinds) is used for the whole batch, so
+        numbering gaps or a half-finished earlier batch can never make a destination collide with kept evidence.
+        The caller holds the run lock, so check-then-move is safe.
+        """
         task_dir = self._destination(f"tasks/{task_id}")
         archive = task_dir / "superseded"
-        moved: list[str] = []
+        existing = [
+            int(path.name.split("-", 1)[0]) for path in archive.glob("*-*.json")
+            if path.name.split("-", 1)[0].isdigit()
+        ] if archive.is_dir() else []
+        number = max(existing, default=0) + 1
+        moves = []
         for name in ("result.json", "evaluation.json"):
             source = task_dir / name
-            if not source.is_file():
-                continue
-            archive.mkdir(parents=True, exist_ok=True)
-            number = len(list(archive.glob(f"*-{name}"))) + 1
-            destination = archive / f"{number:03d}-{name}"
+            if source.is_file():
+                destination = archive / f"{number:03d}-{name}"
+                if destination.exists():  # cannot happen under the lock; never overwrite evidence regardless
+                    raise ValueError(f"refusing to overwrite archived evidence: {destination}")
+                moves.append((source, destination))
+        return moves
+
+    def apply_archive(self, moves: list[tuple[Path, Path]]) -> None:
+        for source, destination in moves:
+            destination.parent.mkdir(parents=True, exist_ok=True)
             os.replace(source, destination)
-            moved.append(f"superseded/{destination.name}")
-        return moved
+
+    def archive_task_artifacts(self, task_id: str) -> list[str]:
+        moves = self.prepare_archive(task_id)
+        self.apply_archive(moves)
+        return [f"superseded/{destination.name}" for _, destination in moves]
 
     def update_manifest(self, manifest: RunManifest, **changes: object) -> RunManifest:
         updated = manifest.model_copy(update={**changes, "updated_at": now_iso()})

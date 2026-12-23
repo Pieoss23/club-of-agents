@@ -102,3 +102,66 @@ def test_corruption_signals_still_fail_closed(tmp_path: Path) -> None:
         resumed.resume(run_dir.name)
     assert backend.prompts == [] and (run_dir / "events.jsonl").read_bytes() == before
     assert not (run_dir / "tasks/T1/superseded").exists()
+
+
+# ---- TASK-035: archive numbering and audit ordering ------------------------------------------------------------
+def _store_with_task_files(tmp_path: Path):
+    from clubs.swarm.storage import RunStore
+
+    store = RunStore(tmp_path)
+    task_dir = store.path / "tasks/T1"
+    task_dir.mkdir(parents=True)
+    return store, task_dir
+
+
+def test_archive_never_overwrites_after_numbering_gaps(tmp_path: Path) -> None:
+    store, task_dir = _store_with_task_files(tmp_path)
+    archive = task_dir / "superseded"
+    archive.mkdir()
+    (archive / "002-result.json").write_text("keep-result", encoding="utf-8")  # count+1 would also be 002
+    (archive / "005-evaluation.json").write_text("keep-eval", encoding="utf-8")
+    (task_dir / "result.json").write_text("new-result", encoding="utf-8")
+    (task_dir / "evaluation.json").write_text("new-eval", encoding="utf-8")
+
+    archived = store.archive_task_artifacts("T1")
+
+    assert archived == ["superseded/006-result.json", "superseded/006-evaluation.json"]
+    assert (archive / "002-result.json").read_text(encoding="utf-8") == "keep-result"
+    assert (archive / "005-evaluation.json").read_text(encoding="utf-8") == "keep-eval"
+    assert (archive / "006-result.json").read_text(encoding="utf-8") == "new-result"
+    assert not (task_dir / "result.json").exists() and not (task_dir / "evaluation.json").exists()
+
+
+def test_fresh_archive_plan_skips_numbers_already_taken(tmp_path: Path) -> None:
+    store, task_dir = _store_with_task_files(tmp_path)
+    (task_dir / "result.json").write_text("new", encoding="utf-8")
+    moves = store.prepare_archive("T1")
+    moves[0][1].parent.mkdir(parents=True)
+    moves[0][1].write_text("evidence", encoding="utf-8")
+    assert store.prepare_archive("T1")[0][1].name == "002-result.json"  # a fresh plan skips the taken number
+
+
+def test_invalidation_event_is_durable_before_files_move(tmp_path: Path, monkeypatch) -> None:
+    from clubs.swarm.storage import RunStore
+
+    engine, _ = _engine(tmp_path, [PLAN, "Initial result", RuntimeError("evaluation offline")])
+    with pytest.raises(SwarmError):
+        engine.run("Analyze architecture")
+    run_dir = _run_dir(tmp_path)
+
+    def crash(self, moves) -> None:
+        raise RuntimeError("crash before files move")
+
+    monkeypatch.setattr(RunStore, "apply_archive", crash)
+    resumed, _ = _engine(tmp_path, [])
+    with pytest.raises(SwarmError, match="crash before files move"):
+        resumed.resume(run_dir.name)
+    invalidated = [e for e in _events(run_dir) if e["type"] == "task.invalidated"]
+    assert len(invalidated) == 1 and invalidated[0]["archived"] == ["superseded/001-result.json"]
+    assert (run_dir / "tasks/T1/result.json").is_file()  # nothing was lost
+
+    monkeypatch.undo()
+    final, _ = _engine(tmp_path, ["Redone", ACCEPTED, "Refined", ACCEPTED, "Final"])
+    assert final.resume(run_dir.name).final_answer == "Final"
+    assert (run_dir / "tasks/T1/superseded/001-result.json").is_file()
+    assert len([e for e in _events(run_dir) if e["type"] == "task.invalidated"]) == 2  # honest duplicate

@@ -45,7 +45,9 @@ original run; for this increment the public CLI resumes Ollama runs only.
 - a result modified after evaluation (never reused; re-executed).
 
 Re-execution archives the superseded artifacts under `tasks/<id>/superseded/NNN-result.json` and
-`NNN-evaluation.json` and emits `task.invalidated {task_id, reason, archived}`. Every task after the first
+`NNN-evaluation.json` (one batch number = highest existing number + 1, never overwriting) and emits
+`task.invalidated {task_id, reason, archived}` **before** any file moves, so a crash cannot lose the audit event
+(a resume after such a crash emits it again, which is accurate). Every task after the first
 non-reusable one is re-executed too, so no task is accepted against a stale dependency result.
 
 ## Rejected states (fail closed)

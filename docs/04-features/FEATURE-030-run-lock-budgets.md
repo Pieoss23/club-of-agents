@@ -13,13 +13,16 @@ duration and remove it in a `finally` block. `resume` takes the lock before read
 - Limits: advisory, cooperating processes only; pid reuse can make a stale lock look live (safe direction);
   network filesystems are unsupported.
 
-### Hardening (TASK-034)
+### Hardening (TASK-034, TASK-035)
 
 The lock file is published atomically and complete (temp file + `os.link`). Stale recovery (dead pid, or an
 unreadable lock older than 60 s) runs under a short `.lock.takeover` mutex that re-verifies the lock's identity,
 so the loser of a recovery race never deletes the winner's lock; a takeover mutex older than 60 s is reclaimed.
 `release` removes only a lock carrying its own token and never raises. On Windows, access-denied from the pid
-probe counts as "alive". An unreadable lock younger than 60 s blocks with a message naming the file to delete.
+probe counts as "alive".
+On filesystems without hard links (FAT/exFAT, some SMB shares or bind mounts) publication falls back to `O_EXCL`
+creation + write + fsync (a crash in that short window can leave an empty lock, recovered after the 60 s grace);
+any failure to create the lock is reported as `RunLockedError`/`SwarmError`, never a raw `OSError`. An unreadable lock younger than 60 s blocks with a message naming the file to delete.
 
 ## Latency accounting
 
